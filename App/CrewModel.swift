@@ -166,12 +166,22 @@ final class CrewModel {
         if let crew = await store.myCrew(uid: uid) {
             enter(crew)
         } else if ProcessInfo.processInfo.arguments.contains("-mockCrew"), store is MockLocationStore,
-                  let crew = try? await store.createCrew(name: "Demo crew", uid: uid, expiresAt: Self.nowMs() + FestyConfig.crewTTLms) {
+                  let crew = try? await store.createCrew(name: "Demo crew", uid: uid, expiresAt: Self.nowMs() + FestyConfig.crewTTLms,
+                                                         eventId: Self.mockFestivalArgument) {
             // Makes the map reachable with no taps, so the simulator can be driven and screenshotted headlessly.
             enter(crew)
         } else {
             phase = .needsCrew
         }
+    }
+
+    /// `-mockFestival <id>` (DEBUG only) gives the `-mockCrew` crew a festival, so a bundle that isn't the demo can be screenshotted.
+    private static var mockFestivalArgument: String? {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-mockFestival"), args.indices.contains(i + 1) { return args[i + 1] }
+        #endif
+        return nil
     }
 
     /// US numbers may be typed without the country code.
