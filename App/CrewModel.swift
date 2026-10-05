@@ -154,6 +154,10 @@ final class CrewModel {
         startHeartbeat()
         if let crew = await store.myCrew(uid: uid) {
             enter(crew)
+        } else if ProcessInfo.processInfo.arguments.contains("-mockCrew"), store is MockLocationStore,
+                  let crew = try? await store.createCrew(name: "Demo crew", uid: uid, expiresAt: Self.nowMs() + FestyConfig.crewTTLms) {
+            // Makes the map reachable with no taps, so the simulator can be driven and screenshotted headlessly.
+            enter(crew)
         } else {
             phase = .needsCrew
         }

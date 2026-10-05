@@ -185,12 +185,12 @@ Order: 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7. **Phase 8 (Studio) can be do
 
 ### Phase 0: Safety net, conventions, headless demo launch (S)
 
-- [ ] **Set up git.**
+- [x] **Set up git.**
   - `git init`.
   - Check `.gitignore` already covers `.build/`, `DerivedData/`, `xcuserdata/`, `App/GoogleService-Info.plist` and `rules/node_modules/`.
   - Add `build/` and `.DS_Store` if missing.
   - First commit: "Baseline before festival map work".
-- [ ] **Create `CLAUDE.md`** at the root. Keep it under about 60 lines, with:
+- [x] **Create `CLAUDE.md`** at the root. Keep it under about 60 lines, with:
   - **Layout:** the summary from section 2.
   - **Commands:**
     - Core tests: `swift test`.
@@ -199,9 +199,9 @@ Order: 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7. **Phase 8 (Studio) can be do
     - Rules tests: `cd rules && npm test`.
   - **Conventions:** from section 2.
   - A note: "plan.md is the roadmap; update its Progress log."
-- [ ] **Add a mock launch flag.** In `FestyApp.makeStore()`, if `ProcessInfo.processInfo.arguments.contains("-mock")`, return `MockLocationStore()` even when the plist exists.
-- [ ] **Add a headless demo crew.** In `CrewModel.didSignIn`, if the `-mockCrew` argument is present, the store is the mock, and `myCrew` is nil, auto-create a crew named "Demo crew". This makes the map screen reachable with no taps, so the agent can take screenshots.
-- [ ] **Add a simulator recipe to `CLAUDE.md`:**
+- [x] **Add a mock launch flag.** In `FestyApp.makeStore()`, if `ProcessInfo.processInfo.arguments.contains("-mock")`, return `MockLocationStore()` even when the plist exists.
+- [x] **Add a headless demo crew.** In `CrewModel.didSignIn`, if the `-mockCrew` argument is present, the store is the mock, and `myCrew` is nil, auto-create a crew named "Demo crew". This makes the map screen reachable with no taps, so the agent can take screenshots.
+- [x] **Add a simulator recipe to `CLAUDE.md`:**
   ```
   xcrun simctl boot "<iPhone name>" || true
   xcrun simctl install booted build/DerivedData/Build/Products/Debug-iphonesimulator/Festy.app
@@ -874,3 +874,4 @@ A local web app for taking a new festival map to a validated bundle in about 30 
 ## Progress log
 
 <!-- One line per session: date · phase · status (DONE / PARTIAL / UNVERIFIED items) · notes and deviations -->
+2026-10-04 · Phase 0 · DONE · git initialised (baseline commit bb9a1c6, then Phase 0); `.gitignore` gained `build/`; `CLAUDE.md` written (43 lines); `-mock` and `-mockCrew` launch flags work (headless recipe verified: screenshot shows "Demo crew" with Ava, Milo and Zoe, no taps); `swift test` 46 passing; app builds. Deviations: (1) the recipe writes its screenshot to `build/festy.png` (gitignored) instead of `/tmp/festy.png`; (2) `FestyApp`'s `AppDelegate` callbacks and `.onOpenURL` now skip `Auth.auth()` when Firebase was never started, because `-mock` skips `FirebaseApp.configure()` and those calls would otherwise crash; (3) the baseline commit was made with the Phase 0 edits set aside, so it holds the pre-Phase-0 code exactly. Not checked: the `-mock` path on a real phone (not needed).
