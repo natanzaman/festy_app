@@ -754,7 +754,7 @@ A local web app for taking a new festival map to a validated bundle in about 30 
 - pdf.js from cdnjs: festivals often publish the site map as a PDF, so a PDF is rendered at a chosen DPI (default: long edge 6000 px) into the working image
 - JSZip from cdnjs (the zip fallback)
 - No image-placement plugin. Studio draws the overlay with its own `MeshImageLayer` (below), using the same triangle-by-triangle algorithm as the app's renderer, so the preview is exactly what the app will show.
-- OpenCV.js from `https://docs.opencv.org/4.10.0/opencv.js`, **lazy-loaded** the first time detection runs (it's about 9 MB)
+- OpenCV.js from `https://docs.opencv.org/4.9.0/opencv.js` (the originally planned `4.10.0` path returns 404; `4.9.0` was checked on 2026-10-05, and `4.x` redirects to 4.13.0), **lazy-loaded** the first time detection runs (it's about 9 MB)
 
 **Layout.** Two Leaflet maps side by side, with a tabbed side panel.
 - **Image pane:** `L.CRS.Simple` with an `L.imageOverlay(img, [[-h, 0], [0, w]])`, `minZoom -4`. Pitfall: in CRS.Simple, `lat = -py` and `lng = px`, so convert carefully in one helper pair, `toPx(latlng)` and `toLatLng(px, py)`.
@@ -796,10 +796,10 @@ A local web app for taking a new festival map to a validated bundle in about 30 
    - **"Open bundle folder"** reloads an existing bundle for editing. This round trip is required.
    - Autosave the working state to `localStorage` (with try/catch). Skip the image if it's too big, and show "re-add image" on reload.
 
-**`georef.js`** ports Phase 1 line for line (`project`, `unproject`, `metersPerPoint`, `fit` for all three models including Bowyer–Watson and leave-one-out, `mapPoint`, `pixel`, `apply`, `invert`, `corners`). `georef.test.mjs` loads `Tests/Fixtures/georef-cases.json` and asserts the same numbers, so Swift and JS can't drift. Run it with `node --test tools/festival-studio/`.
+**`georef.js`** ports Phase 1 line for line (`project`, `unproject`, `metersPerPoint`, `fit` for all three models including Bowyer–Watson and leave-one-out, `mapPoint`, `pixel`, `apply`, `invert`, `corners`). `georef.test.mjs` loads `Tests/Fixtures/georef-cases.json` and asserts the same numbers, so Swift and JS can't drift. Run it with `node --test "tools/festival-studio/*.test.mjs"` (quoted glob; a bare directory fails on current Node).
 
 **Verify:**
-- [ ] `node --test tools/festival-studio/` passes, covering the georef parity and validator cases.
+- [x] (8a) `node --test "tools/festival-studio/*.test.mjs"` passes, covering the georef parity and validator cases.
 - [ ] **Acceptance test with the demo**, run by the user and noted in the Progress log:
   1. Load only `Festivals/demo-fest/map.png` in a fresh Studio session.
   2. Place 4–5 control points on the demo's drawn street intersections, using snapping. The leave-one-out RMS should be under 5 m, and the street check lines should sit on the drawn streets.
@@ -810,10 +810,45 @@ A local web app for taking a new festival map to a validated bundle in about 30 
   6. Export to `Festivals/demo-fest-studio/`. `swift test` passes, and in the app it overlays close to `demo-fest`.
 - [ ] Commit, and delete `demo-fest-studio` afterwards (or keep it as a fixture; your choice).
 
+#### Phase 8 status and handoff (kept current; read this first when resuming, on any machine)
+
+**Where we are (2026-10-05):** 8a is DONE and committed (`5e4499e`). 8b and 8c are not started. Do one step per session and end each with a Progress log line and a commit.
+
+| Step | Scope | Status |
+| --- | --- | --- |
+| **8a** | `georef.js`, `validate.js`, their node tests, README, `.gitignore` | DONE, 26 tests pass |
+| **8b** | `index.html`, `studio.js`, `streets.js`, `MeshImageLayer`; tabs Meta and Control points; street check and snapping; `localStorage` autosave | to do |
+| **8c** | `detect.js`; tabs Kinds, POIs, Validate and export; "Open bundle folder"; DEBUG-only "Show past festivals" in the onboarding picker; the private `Festivals/coachella-2026/` bundle; demo acceptance run with Natan | to do |
+
+**Decisions made with Natan (do not re-ask):**
+1. The first real festival is **Coachella 2026**. Its **full map** (camping, parking, grounds and surrounding streets) is the overlay. The **venue map** (stylised, not to scale, with a legend) is a **later second overlay layer**, which needs an `overlays` format change in the bundle, validator, renderer and Studio's "place by reference image". It is not part of Phase 8.
+2. Only these resolutions exist: full map 1080×1350 px, venue map 399×501 px. Icon detection on the full map is best-effort; stages (Coachella Stage, Yuma, Sonora, Gobi, Mojave, Sahara, Do LaB, Quasar, Rose Garden, Beer Barn) are placed by hand.
+3. The maps are copyrighted. They stay out of git: `tools/festival-studio/local/` and `Festivals/coachella-*/` are ignored.
+4. Keep the control-point "ground source" behind one small function in `studio.js`, so the venue-map layer can later add a "place by reference image" source without reworking the table.
+
+**Resuming on another machine or folder.** The git repo has everything except two private things:
+- Copy `tools/festival-studio/local/coachella-full.jpg` and `coachella-venue.jpg` over by hand (they are not in git). Without them 8b can still be built and tested against `Festivals/demo-fest/map.png` and `demo-fest-bent`; only the Coachella bundle in 8c needs them.
+- The approved step-by-step plan lived outside the repo (`~/.claude/plans/glistening-toasting-peach.md`). Its content is now in this section, the Phase 8 spec above, and `tools/festival-studio/README.md`. Do not rely on that file.
+- Prompt to start a step: "Read plan.md sections 0 to 4 and Phase 8 including the status and handoff section. Implement step 8b only."
+- Check first: `node --test "tools/festival-studio/*.test.mjs"` (26 pass) and `swift test` (86 pass).
+
+**Environment checks done on 2026-10-05 (from the shell):**
+- Reachable: Leaflet 1.9.4, pdf.js 4.10.38 (`pdf.min.mjs`) and JSZip 3.10.1 on cdnjs; Esri World Imagery tiles; Overpass (`overpass-api.de/api/interpreter`).
+- Overpass answers **406 to curl without a `User-Agent`**; with one it returns 200. Browsers send their own, so Studio's `fetch` should be fine, but confirm in 8b, and send `Accept: */*`.
+- OpenCV: use `4.9.0` (see the libraries list above).
+- `python3` 3.13 and `node` 25 are present; Studio is served with `python3 -m http.server 8765` from `tools/festival-studio`.
+
+**Extra items folded into the steps (beyond the original Phase 8 text):**
+- 8b: show the control-point "snapped" flag; street check toggle; piecewise fold errors as a red banner; fall back gracefully when a CDN, Esri or Overpass is blocked, and log what could not be verified as UNVERIFIED.
+- 8c: the DEBUG-only "Show past festivals" toggle (a 2026 bundle ended before today, so the onboarding picker hides it; the map-sheet picker already shows every bundled festival); confirm Coachella's start and end dates with Natan (festival local time, `America/Los_Angeles`); ground reference near Empire Polo Club, Indio (about 33.68, -116.24).
+- Coachella control points to start from (pixel positions on the 1080×1350 full map; Studio snapping makes them exact): Madison St and Monroe St crossed with Avenue 50 (y≈334), Avenue 51 (y≈790), Polo Rd (y≈1008) and Avenue 52 (y≈1238) at x≈80 and x≈1000, plus Clinton St × Polo Rd (560, 1008), Lundberg Ln × Avenue 50 (638, 334) and Richard Rd × Avenue 51 (768, 790). Target leave-one-out under 5 m; affine if it gets under 8 m, otherwise piecewise.
+- Legend kinds on the full map: restrooms, shower, ice, water refill, info kiosks, ADA hub, general store, charging, sunscreen, blue light phone, plus a stage kind.
+
 ---
 
 ### Phase 9: Later, optional (one bullet each; plan in detail when started)
 
+- **Second overlay layer (venue map).** Coachella's stylised venue map goes on top of the full map. Needs an `overlays` array in the bundle (today there is one `overlay`), validator and renderer changes, and a Studio "place by reference image" control-point source (ground points taken from the already-fitted full map). Decided with Natan on 2026-10-05; not started.
 - **Lineup.** Fill `sets`, either from Studio (a CSV import of `artist,stage,start,end` in festival local time) or by hand. The stage detail shows "Now / Next". "Add to my plan" creates a `PlanItem` with `setId` and `targetRef` set to the stage. Uses `PlanItem.setId`, which already exists.
 - **Zones.** Draw polygons in Studio and add `zones` to the bundle. Each phone tags `LiveLocation.zoneId` (the field exists already) with a point-in-polygon test in FestyCore, and the friend card shows "near Main Stage".
 - **Remote bundles.**
@@ -864,7 +899,7 @@ A local web app for taking a new festival map to a validated bundle in about 30 
 
 ## 8. Open questions for Natan
 
-- [ ] **First real festival.** Which one, and do we have rights to its map? This decides when Phase 8's acceptance test moves from the demo to a real map.
+- [~] **First real festival.** Answered in part (2026-10-05): Coachella 2026, with Natan's own copy of the maps, kept private and out of git. Still open: do we have the right to ship that artwork in a public build? This decides when Phase 8's acceptance test moves from the demo to a real map.
 - [ ] **Default look.** Should the festival map be opaque over a muted Apple map (the plan's default: 0.9 opacity), or blended so the real streets show through?
 - [ ] **Delivery.** Is "a new festival = an app update" acceptable for v1 (bundled), with remote bundles (Phase 9) before a public launch?
 - [ ] **Lineup.** Are set times in v1 scope? If yes, pull the Phase 9 "Lineup" bullet in after Phase 7.
