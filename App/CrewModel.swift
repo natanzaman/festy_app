@@ -184,7 +184,11 @@ final class CrewModel {
     /// Creates a crew, optionally for a festival. A festival crew lasts until two days after the festival ends.
     func createCrew(name: String, festival: FestivalSummary? = nil) async {
         await run { [self] in
-            let expires = festival.map { $0.endsAt + Self.festivalGraceMs } ?? Self.nowMs() + FestyConfig.crewTTLms
+            var expires = festival.map { $0.endsAt + Self.festivalGraceMs } ?? Self.nowMs() + FestyConfig.crewTTLms
+            #if DEBUG
+            // A past festival picked through the DEBUG toggle would otherwise make a crew whose join code is already expired.
+            if expires <= Self.nowMs() { expires = Self.nowMs() + FestyConfig.crewTTLms }
+            #endif
             let crew = try await store.createCrew(name: name, uid: myUid, expiresAt: expires, eventId: festival?.id)
             // "No festival" is a choice too: without it the mock store would fall back to the demo festival.
             if festival == nil { Self.setFestivalOverride(Self.noFestival, for: crew.groupId) }

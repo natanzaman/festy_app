@@ -8,6 +8,10 @@ struct OnboardingView: View {
     @State private var code = ""
     @State private var busy = false
     @State private var festivalId = ""            // "" is no festival
+    #if DEBUG
+    /// Lets a festival that has already ended be picked (a 2026 bundle is "past" by now), for testing a real map at home.
+    @AppStorage("debug.showPastFestivals") private var showPastFestivals = false
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -40,6 +44,11 @@ struct OnboardingView: View {
                 if nameMissing {
                     Section { Text("Enter your name first.").foregroundStyle(.secondary) }
                 }
+                #if DEBUG
+                Section("Debug") {
+                    Toggle("Show past festivals", isOn: $showPastFestivals)
+                }
+                #endif
                 if let status = model.status {
                     Section { Text(status).foregroundStyle(.red) }
                 }
@@ -53,6 +62,9 @@ struct OnboardingView: View {
     /// Festivals that are on now or still to come, soonest first; past ones stay hidden.
     private var festivals: [FestivalSummary] {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
+        #if DEBUG
+        if showPastFestivals { return model.festivals.catalog }
+        #endif
         return model.festivals.catalog.filter { $0.endsAt >= now }
     }
 
