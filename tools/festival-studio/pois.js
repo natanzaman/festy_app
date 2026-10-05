@@ -233,7 +233,46 @@ export function initPois(ctx) {
 
   const visibleCandidates = (kindId) => filterCandidates(candidates.get(kindId) ?? [], {
     threshold, legendRect: ctx.state.legendRect,
-  });
+  }).filter((c) => !c.rejected);
+  let selectedCand = null;
+  const isAccepted = (c) => !!c.poiId && pois().some((p) => p.id === c.poiId);
+
+  /** The review list: every visible candidate, kinds in their tab order, top to bottom on the image. */
+  function renderCandidates() {
+    const body = $('cands-body');
+    body.replaceChildren();
+    const rows = [];
+    for (const k of ctx.state.kinds) for (const c of visibleCandidates(k.id)) rows.push({ k, c });
+    rows.sort((a, b) => ctx.state.kinds.indexOf(a.k) - ctx.state.kinds.indexOf(b.k) || a.c.cy - b.c.cy || a.c.cx - b.c.cx);
+    for (const { k, c } of rows) {
+      const tr = document.createElement('tr');
+      tr.className = 'cp-row cand-row';
+      tr.classList.toggle('sel', c === selectedCand);
+      tr.classList.toggle('done', isAccepted(c));
+      tr.title = `px ${Math.round(c.cx)}, ${Math.round(c.cy)}`;
+      const name = document.createElement('td'); name.textContent = `${k.name} · ${Math.round(c.cx)}, ${Math.round(c.cy)}`;
+      const score = document.createElement('td'); score.textContent = c.score.toFixed(2);
+      const tools = document.createElement('td'); tools.className = 'tools';
+      const btn = (label, title, fn) => {
+        const b = document.createElement('button'); b.className = 'small'; b.type = 'button'; b.textContent = label; b.title = title;
+        b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+        tools.append(b);
+      };
+      btn(isAccepted(c) ? '✓ Added' : 'Accept', isAccepted(c) ? 'Click to remove this POI again' : 'Make this a POI', () => toggleCandidate(k.id, c));
+      if (!isAccepted(c)) btn('Reject', 'Hide this candidate', () => { c.rejected = true; if (selectedCand === c) selectedCand = null; refresh(); });
+      tr.append(name, score, tools);
+      tr.addEventListener('click', () => {
+        selectedCand = c;
+        ctx.imageMap.setView(ctx.toLatLng(c.cx, c.cy), Math.max(ctx.imageMap.getZoom(), 0), { animate: false });
+        drawCandidates();
+      });
+      body.append(tr);
+    }
+    $('cands-table').classList.toggle('hidden', rows.length === 0);
+    $('cands-empty').classList.toggle('hidden', rows.length > 0);
+    const left = rows.filter((r) => !isAccepted(r.c)).length;
+    $('cand-count').textContent = rows.length ? `${left} to review of ${rows.length}` : '';
+  }
 
   function drawCandidates() {
     candLayer?.remove(); candLayer = null;
@@ -246,7 +285,7 @@ export function initPois(ctx) {
         const on = !!c.poiId && pois().some((p) => p.id === c.poiId);
         if (on) accepted++;
         const r = L.rectangle([ctx.toLatLng(c.cx - c.w / 2, c.cy - c.h / 2), ctx.toLatLng(c.cx + c.w / 2, c.cy + c.h / 2)], {
-          color: on ? '#3ecf8e' : (k?.tint ?? '#00e5ff'), weight: 2, fill: true, fillColor: '#3ecf8e', fillOpacity: on ? 0.35 : 0.02,
+          color: c === selectedCand ? '#ffd400' : on ? '#3ecf8e' : (k?.tint ?? '#00e5ff'), weight: c === selectedCand ? 4 : 2, fill: true, fillColor: '#3ecf8e', fillOpacity: on ? 0.35 : 0.02,
           dashArray: on ? null : '4 3',
         });
         r.bindTooltip(`${k?.name ?? kindId} ${c.score.toFixed(2)}`, { sticky: true });
@@ -256,6 +295,7 @@ export function initPois(ctx) {
     }
     candLayer = group.addTo(ctx.imageMap);
     $('detect-count').textContent = candidates.size ? `${accepted} accepted of ${total} candidates` : '';
+    renderCandidates();
   }
 
   function acceptCandidate(kindId, c) {
@@ -284,7 +324,7 @@ export function initPois(ctx) {
     detectStatus(n ? `Accepted ${n}.` : 'Nothing new to accept.');
     refresh(); ctx.emit('pois'); ctx.scheduleSave();
   });
-  $('clear-cands').addEventListener('click', () => { candidates.clear(); drawCandidates(); detectStatus(''); });
+  $('clear-cands').addEventListener('click', () => { candidates.clear(); selectedCand = null; drawCandidates(); detectStatus(''); });
 
   async function runDetection(kindIds) {
     const img = ctx.getImage();

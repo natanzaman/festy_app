@@ -96,6 +96,7 @@
   .k-grid input, .k-grid select { width: 100%; margin-top: 2px; }
   .k-grid input[type=color] { height: 28px; padding: 1px; }
   .k-msg { font-size: 11px; }
+  tr.cand-row.done td { opacity: .55; }
   td.tools { white-space: nowrap; text-align: right; }
   td select { width: 100%; padding: 2px 4px; }
   .poi-icon { background: none; border: 0; }
@@ -209,6 +210,12 @@
       <div id="detect-status" class="dim"></div>
       <div class="row" style="margin-top:6px"><span class="dim" id="detect-image-info"></span><button id="detect-image-btn" class="small" type="button">Detection image…</button><button id="detect-image-clear" class="small hidden" type="button">×</button></div>
       <input id="detect-file" type="file" accept="image/png,image/jpeg,image/webp" class="hidden">
+      <h3>Candidates to review <span id="cand-count" class="dim"></span></h3>
+      <p class="tip" id="cands-empty">Run Detect. Matches appear here; click one to see it on the image, then Accept or Reject.</p>
+      <table class="hidden" id="cands-table">
+        <thead><tr><th>Kind</th><th>Score</th><th></th></tr></thead>
+        <tbody id="cands-body"></tbody>
+      </table>
       <h3>Add by hand</h3>
       <div class="row"><input id="poi-name" type="text" placeholder="Name (optional), e.g. Main Stage"><button id="add-poi">Add POI</button></div>
       <div id="poi-status" class="dim" style="margin-top:6px"></div>
