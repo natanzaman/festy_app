@@ -28,6 +28,8 @@ struct MapSnapshot: Equatable {
     struct Place: Equatable {
         enum Style: Equatable {
             case crewPin(symbol: String, meetup: Bool)
+            /// A festival venue. `iconPath` is relative to the festival bundle; the symbol and tint are the fallback.
+            case venue(iconPath: String?, symbol: String, tint: String?, showTitle: Bool, meetupBadge: Bool)
         }
         enum Anchor: Equatable { case center, bottom }
 
@@ -55,4 +57,6 @@ struct MapSnapshot: Equatable {
     /// Degrees clockwise from true north, for the facing cone.
     var myHeading: Double?
     var festival: FestivalLayer?
+    /// The festival whose venues are listed in `places`, for their icon files (set even when the picture is hidden).
+    var venueSource: LoadedFestival?
 }

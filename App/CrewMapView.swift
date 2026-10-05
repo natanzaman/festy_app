@@ -13,6 +13,7 @@ struct CrewMapView: View {
     @State private var headingUp = false          // false: north is up; true: the map turns to the way you face
     @State private var draft: PinDraft?
     @State private var selectedPin: SelectedPin?
+    @State private var selectedVenue: SelectedVenue?
     @State private var selectedMember: SelectedMember?
 
     var body: some View {
@@ -31,6 +32,7 @@ struct CrewMapView: View {
             .sheet(isPresented: $showSchedule) { ScheduleView(model: model).presentationDetents([.medium, .large]) }
             .sheet(item: $draft) { NewPinView(model: model, draft: $0) }
             .sheet(item: $selectedPin) { PinDetailView(model: model, pinId: $0.id) }
+            .sheet(item: $selectedVenue) { VenueSheet(model: model, ref: $0.id).presentationDetents([.medium]) }
             .sheet(item: $selectedMember) { member in
                 UserCardView(model: model, uid: member.id)
                     .presentationDetents([.height(UserCardView.summaryHeight), .large])
@@ -56,7 +58,13 @@ struct CrewMapView: View {
                 snapshot: snapshot(nowMs: nowMs),
                 controller: controller,
                 onSelectFriend: { selectedMember = SelectedMember(id: $0) },
-                onSelectPlace: { ref in if let id = PlaceRef(ref)?.pinId { selectedPin = SelectedPin(id: id) } },
+                onSelectPlace: { ref in
+                    switch PlaceRef(ref) {
+                    case .pin(let id)?: selectedPin = SelectedPin(id: id)
+                    case .poi?: selectedVenue = SelectedVenue(id: ref)
+                    case nil: break
+                    }
+                },
                 // Press and hold on the map to drop a pin right there (or to place a pin being moved).
                 onLongPress: { coordinate in
                     if model.movingPinId != nil { Task { await model.finishMove(at: coordinate) } }
@@ -79,12 +87,13 @@ struct CrewMapView: View {
                                       colorHex: profile?.avatarColor ?? "#888888", state: state,
                                       accuracy: state == .live ? loc.acc : nil)
         }
-        let places = model.pins.sorted(by: { $0.key < $1.key }).map { id, pin in
+        let crewPins = model.pins.sorted(by: { $0.key < $1.key }).map { id, pin in
             MapSnapshot.Place(ref: Pin.ref(id), coord: Coordinate(pin.coordinate), title: pin.title,
                               style: .crewPin(symbol: pin.icon ?? (pin.kind == .meetup ? "flag.fill" : "mappin"), meetup: pin.kind == .meetup),
                               attending: model.people(for: id).filter { $0.status != .maybe }.count,
                               displayPriority: MKFeatureDisplayPriority.required.rawValue, anchor: .bottom)
         }
+        let places = crewPins + venuePlaces()
         var route: [Coordinate]?
         if let me = model.myLocation, let target = model.navigation?.coordinate {
             route = [Coordinate(me.coordinate), Coordinate(target)]
@@ -94,7 +103,7 @@ struct CrewMapView: View {
             let base = loaded.festival.manifest.overlay.defaultOpacity ?? 1
             festival = MapSnapshot.FestivalLayer(loaded: loaded, opacity: base * model.festivals.mode.factor)
         }
-        return MapSnapshot(friends: friends, places: places, route: route, myHeading: model.myHeading, festival: festival)
+        return MapSnapshot(friends: friends, places: places, route: route, myHeading: model.myHeading, festival: festival, venueSource: model.festivals.active)
     }
 
     // MARK: Overlays
@@ -165,6 +174,28 @@ struct CrewMapView: View {
 }
 
 extension CrewMapView {
+    /// The active festival's venues as map places, minus the kinds switched off. Shown with the Real map too: they are
+    /// places in their own right, not part of the picture.
+    fileprivate func venuePlaces() -> [MapSnapshot.Place] {
+        let store = model.festivals
+        guard let festival = store.active?.festival else { return [] }
+        return festival.pois.values.sorted(by: { $0.id < $1.id }).compactMap { venue in
+            guard !store.hiddenKinds.contains(venue.kind.id) else { return nil }
+            let ref = festival.ref(venue.id).string
+            let attending = model.intents[ref]?.values.filter { $0.status == .going || $0.status == .here }.count ?? 0
+            let priority: Float = switch venue.kind.priority {
+            case .required: 1000
+            case .high: 750
+            case .low: 250
+            }
+            return MapSnapshot.Place(
+                ref: ref, coord: Coordinate(venue.coordinate), title: venue.poi.name,
+                style: .venue(iconPath: venue.poi.icon ?? venue.kind.icon, symbol: venue.kind.symbol ?? "mappin",
+                              tint: venue.kind.tint, showTitle: venue.kind.priority == .required, meetupBadge: false),
+                attending: attending, displayPriority: priority, anchor: .center)
+        }
+    }
+
     /// The first time a festival shows, frame it, unless I'm clearly somewhere else (more than 2 km away).
     fileprivate func fitNewFestival() {
         guard let loaded = model.festivals.active, fittedFestivalKey != loaded.key else { return }

@@ -2,18 +2,34 @@ import Foundation
 import Observation
 import ImageIO
 import CoreLocation
+import UIKit
 import FestyCore
 
 /// A festival ready to draw: the parsed bundle plus its map image, decoded once and fully.
-final class LoadedFestival: @unchecked Sendable {
+final class LoadedFestival: @unchecked Sendable, Equatable {
+    static func == (l: LoadedFestival, r: LoadedFestival) -> Bool { l.key == r.key }
+
     let festival: Festival
     let image: CGImage
     /// "\(id)@\(version)", plus "-relocated" for the DEBUG moved copy. The map swaps its overlay only when this changes.
     let key: String
     let relocated: Bool
 
+    private let iconCache = NSCache<NSString, UIImage>()
+
     init(festival: Festival, image: CGImage, key: String, relocated: Bool = false) {
         self.festival = festival; self.image = image; self.key = key; self.relocated = relocated
+    }
+
+    /// An icon file from the bundle (96 px, drawn at 3x), decoded on first use and then kept.
+    func icon(_ relativePath: String) -> UIImage? {
+        if let hit = iconCache.object(forKey: relativePath as NSString) { return hit }
+        let url = festival.directory.appendingPathComponent(relativePath)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
+        let image = UIImage(cgImage: cg, scale: 3, orientation: .up)
+        iconCache.setObject(image, forKey: relativePath as NSString)
+        return image
     }
 
     /// Parses and validates the bundle, then decodes its picture. Slow for a big map: call off the main actor.

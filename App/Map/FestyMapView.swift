@@ -267,7 +267,13 @@ struct FestyMapView: UIViewRepresentable {
             case .crewPin(let symbol, let meetup):
                 v.show(PinMarker(title: p.title, icon: symbol, meetup: meetup, attending: p.attending),
                        anchor: p.anchor == .bottom ? .bottom : .center)
+            case .venue(let iconPath, let symbol, let tint, let showTitle, let meetupBadge):
+                let image = iconPath.flatMap { last?.venueSource?.icon($0) }
+                v.show(VenueMarker(icon: image, symbol: symbol, tint: Color(hex: tint ?? "#6B7280"), title: showTitle ? p.title : nil,
+                                   attending: p.attending, meetupBadge: meetupBadge),
+                       anchor: p.anchor == .bottom ? .bottom : .center)
             }
+            v.collisionMode = .rectangle                  // crowded low-priority icons step aside when zoomed out
             v.displayPriority = MKFeatureDisplayPriority(rawValue: p.displayPriority)
             v.canShowCallout = false
         }

@@ -18,6 +18,7 @@
 		409F52C10CE352E8DA2E1FCC /* Festival+Map.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4257B839EA61ADFFD3CCEB18 /* Festival+Map.swift */; };
 		4AD76533ACA9A1744801FDEE /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 4DC6B7A81054EE878D85BC4F /* GoogleService-Info.plist */; };
 		59569F57AABB24B0406DE124 /* ScheduleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 559BDD9858A9B74E8421B8E9 /* ScheduleViews.swift */; };
+		65E16BC6AAC8BEB272580528 /* VenueSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC25D267712C0B46256E8404 /* VenueSheet.swift */; };
 		77F8EE4691678A76BE30EF3C /* RosterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26516BE051048A7DE1E913FB /* RosterView.swift */; };
 		7B16145AD3201AFC82C5060D /* MapController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8D2AA2663095B9C2015633F /* MapController.swift */; };
 		7C6F08F636B4B34BB9BEB6D0 /* PreciseFinder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75E24EF6F13F8B7051C8DACF /* PreciseFinder.swift */; };
@@ -59,6 +60,7 @@
 		9839352EABA38942E994F752 /* UserCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserCardView.swift; sourceTree = "<group>"; };
 		A197332951A310EBDEB7EFB3 /* CrewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewModel.swift; sourceTree = "<group>"; };
 		A42D6D4266797DAD433E2BEE /* NavViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavViews.swift; sourceTree = "<group>"; };
+		AC25D267712C0B46256E8404 /* VenueSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VenueSheet.swift; sourceTree = "<group>"; };
 		C4E81C58F87D7155CA638941 /* FestyApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FestyApp.swift; sourceTree = "<group>"; };
 		CE79C763903B07C85DD0ED07 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		E03A82D6D9D19E6F015AD8E3 /* FestyMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FestyMapView.swift; sourceTree = "<group>"; };
@@ -89,6 +91,7 @@
 				4257B839EA61ADFFD3CCEB18 /* Festival+Map.swift */,
 				2B58EB4820FF8FA9D2F03787 /* FestivalLayersView.swift */,
 				3E80A2B4DC082789FEDE850A /* FestivalStore.swift */,
+				AC25D267712C0B46256E8404 /* VenueSheet.swift */,
 			);
 			path = Festival;
 			sourceTree = "<group>";
@@ -260,6 +263,7 @@
 				59569F57AABB24B0406DE124 /* ScheduleViews.swift in Sources */,
 				ED4D156991EA41B3BB4D60CE /* SignInView.swift in Sources */,
 				2ACD926311F54ECB71271AB6 /* UserCardView.swift in Sources */,
+				65E16BC6AAC8BEB272580528 /* VenueSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

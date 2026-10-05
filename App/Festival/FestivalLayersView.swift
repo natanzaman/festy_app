@@ -28,6 +28,11 @@ struct FestivalLayersView: View {
                             dismiss()
                         }
                     }
+                    Section("Places") {
+                        ForEach(loaded.festival.manifest.kinds) { kind in
+                            kindRow(kind, loaded: loaded)
+                        }
+                    }
                 }
                 #if DEBUG
                 debugSection
@@ -37,6 +42,31 @@ struct FestivalLayersView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+
+    /// One kind of place: its icon, name and how many there are, with an eye to hide or show them on the map.
+    private func kindRow(_ kind: FestivalKind, loaded: LoadedFestival) -> some View {
+        let count = loaded.festival.pois.values.filter { $0.poi.kind == kind.id }.count
+        let hidden = store.hiddenKinds.contains(kind.id)
+        return HStack(spacing: 12) {
+            Group {
+                if let path = kind.icon, let image = loaded.icon(path) {
+                    Image(uiImage: image).resizable().scaledToFit()
+                } else {
+                    Image(systemName: kind.symbol ?? "mappin").foregroundStyle(Color(hex: kind.tint ?? "#6B7280"))
+                }
+            }
+            .frame(width: 28, height: 28)
+            Text(kind.name)
+            Text("\(count)").foregroundStyle(.secondary)
+            Spacer()
+            Button { store.setKind(kind.id, hidden: !hidden) } label: {
+                Image(systemName: hidden ? "eye.slash" : "eye").foregroundStyle(hidden ? .secondary : Color.accentColor)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(hidden ? "Show \(kind.name)" : "Hide \(kind.name)")
+        }
+        .opacity(hidden ? 0.5 : 1)
     }
 
     private func dates(_ m: FestivalManifest) -> String {
