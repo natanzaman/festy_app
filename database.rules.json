@@ -1,0 +1,197 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "users": {
+      "$uid": {
+        ".read": "auth.token.phone_number != null",
+        ".write": "auth.token.phone_number != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['displayName', 'avatarColor', 'createdAt'])",
+        "displayName": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40" },
+        "avatarColor": { ".validate": "newData.isString() && newData.val().matches(/^#[0-9A-Fa-f]{6}$/)" },
+        "photoURL": { ".validate": "newData.isString()" },
+        "createdAt": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "userGroups": {
+      "$uid": {
+        ".read": "auth.token.phone_number != null && auth.uid === $uid",
+        ".write": "auth.token.phone_number != null && auth.uid === $uid",
+        "$gid": { ".validate": "newData.val() === true" }
+      }
+    },
+
+    "joinCodes": {
+      // Readable by exact key only: there is no read rule on joinCodes itself, so codes cannot be listed.
+      "$code": {
+        ".read": "auth.token.phone_number != null",
+        ".write": "auth.token.phone_number != null && (newData.exists() ? newData.parent().parent().child('groups').child(newData.child('groupId').val()).child('meta/createdBy').val() === auth.uid : root.child('groups').child(data.child('groupId').val()).child('meta/createdBy').val() === auth.uid)",
+        ".validate": "$code.matches(/^[A-HJ-NP-Z2-9]{6}$/) && newData.hasChildren(['groupId', 'expiresAt'])",
+        "groupId": { ".validate": "newData.isString()" },
+        "expiresAt": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "groups": {
+      "$gid": {
+        "meta": {
+          ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+          // Created once by its owner; afterwards only the owner edits, and createdBy never changes.
+          ".write": "auth.token.phone_number != null && ((!data.exists() && newData.child('createdBy').val() === auth.uid) || (data.exists() && data.child('createdBy').val() === auth.uid && newData.child('createdBy').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['name', 'createdBy', 'createdAt', 'joinCode', 'expiresAt'])",
+          "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60" },
+          "createdBy": { ".validate": "newData.isString()" },
+          "createdAt": { ".validate": "newData.isNumber()" },
+          "joinCode": { ".validate": "newData.isString() && newData.val().matches(/^[A-HJ-NP-Z2-9]{6}$/)" },
+          "eventId": { ".validate": "newData.isString()" },
+          "expiresAt": { ".validate": "newData.isNumber()" },
+          "$other": { ".validate": false }
+        },
+
+        "members": {
+          ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+          "$uid": {
+            ".write": "auth.token.phone_number != null && ((auth.uid === $uid && !newData.exists()) || (auth.uid === $uid && !data.exists() && newData.child('role').val() === 'owner' && !root.child('groups').child($gid).child('meta').exists() && newData.parent().parent().child('meta/createdBy').val() === auth.uid) || (auth.uid === $uid && !data.exists() && newData.child('role').val() === 'member' && newData.child('joinedWith').isString() && root.child('joinCodes').child(newData.child('joinedWith').val()).child('groupId').val() === $gid && root.child('joinCodes').child(newData.child('joinedWith').val()).child('expiresAt').val() > now) || root.child('groups').child($gid).child('members').child(auth.uid).child('role').val() === 'owner')",
+            ".validate": "newData.hasChildren(['role', 'joinedAt'])",
+            "role": { ".validate": "newData.val() === 'owner' || newData.val() === 'member'" },
+            "joinedAt": { ".validate": "newData.isNumber()" },
+            "joinedWith": { ".validate": "newData.isString()" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    },
+
+    "live": {
+      "$gid": {
+        ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+        "$uid": {
+          ".write": "auth.token.phone_number != null && auth.uid === $uid && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+          ".validate": "newData.hasChildren(['sharing', 'online', 'ts'])",
+          "lat": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+          "lng": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+          "acc": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "heading": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 360" },
+          "speed": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "fixTs": { ".validate": "newData.isNumber()" },
+          "ts": { ".validate": "newData.val() === now" },
+          "battery": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" },
+          "zoneId": { ".validate": "newData.isString()" },
+          "sharing": { ".validate": "newData.val() === 'live' || newData.val() === 'paused'" },
+          "online": { ".validate": "newData.isBoolean()" },
+          "lastSeen": { ".validate": "newData.isNumber()" },
+          "foreground": { ".validate": "newData.isBoolean()" },
+          "navTo": { ".validate": "newData.isString() && newData.val().length <= 128" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "pins": {
+      "$gid": {
+        ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+        "$pinId": {
+          // Any member can drop a pin as themselves; afterwards only its creator or the crew owner changes or removes it.
+          ".write": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists() && ((!data.exists() && newData.child('createdBy').val() === auth.uid) || (data.exists() && (data.child('createdBy').val() === auth.uid || root.child('groups').child($gid).child('members').child(auth.uid).child('role').val() === 'owner') && (!newData.exists() || newData.child('createdBy').val() === data.child('createdBy').val())))",
+          ".validate": "newData.hasChildren(['kind', 'title', 'lat', 'lng', 'createdBy', 'createdAt'])",
+          "kind": { ".validate": "newData.val() === 'custom' || newData.val() === 'meetup'" },
+          "title": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60" },
+          "note": { ".validate": "newData.isString() && newData.val().length <= 200" },
+          "lat": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+          "lng": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+          "icon": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "anchorRef": { ".validate": "newData.isString() && newData.val().matches(/^(pin:[A-Za-z0-9_-]{1,40}|poi:[A-Za-z0-9_-]{1,40}:[A-Za-z0-9_-]{1,40})$/)" },
+          "meetAt": { ".validate": "newData.isNumber()" },
+          "createdBy": { ".validate": "newData.isString()" },
+          "createdAt": { ".validate": "newData.isNumber() && (data.exists() ? newData.val() === data.val() : newData.val() === now)" },
+          "expiresAt": { ".validate": "newData.isNumber()" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "intents": {
+      "$gid": {
+        ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+        // $ref is "pin:<id>" or "poi:<event>:<poi>", which avoids the characters Firebase keys forbid.
+        "$ref": {
+          ".validate": "$ref.matches(/^(pin:[A-Za-z0-9_-]{1,40}|poi:[A-Za-z0-9_-]{1,40}:[A-Za-z0-9_-]{1,40})$/)",
+          "$uid": {
+            ".write": "auth.token.phone_number != null && auth.uid === $uid && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+            ".validate": "newData.hasChildren(['status', 'updatedAt'])",
+            "status": { ".validate": "newData.val() === 'going' || newData.val() === 'maybe' || newData.val() === 'here'" },
+            "etaAt": { ".validate": "newData.isNumber()" },
+            "updatedAt": { ".validate": "newData.val() === now" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    },
+
+    "groupPlan": {
+      "$gid": {
+        ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+        "$itemId": {
+          // The shared crew schedule: any member can add or edit, but an item's author never changes.
+          ".write": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists() && (!newData.exists() || (data.exists() ? newData.child('createdBy').val() === data.child('createdBy').val() : newData.child('createdBy').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['title', 'startAt', 'createdBy', 'updatedAt'])",
+          "title": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80" },
+          "startAt": { ".validate": "newData.isNumber()" },
+          "endAt": { ".validate": "newData.isNumber() && newData.val() >= newData.parent().child('startAt').val()" },
+          "targetRef": { ".validate": "newData.isString() && newData.val().matches(/^(pin:[A-Za-z0-9_-]{1,40}|poi:[A-Za-z0-9_-]{1,40}:[A-Za-z0-9_-]{1,40})$/)" },
+          "setId": { ".validate": "newData.isString()" },
+          "createdBy": { ".validate": "newData.isString()" },
+          "updatedAt": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "memberPlans": {
+      "$gid": {
+        ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+        "$uid": {
+          // Everyone's own plans are visible to the crew, but only their owner changes them.
+          "$itemId": {
+            ".write": "auth.token.phone_number != null && auth.uid === $uid && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+          ".validate": "newData.hasChildren(['title', 'startAt', 'createdBy', 'updatedAt'])",
+          "title": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80" },
+          "startAt": { ".validate": "newData.isNumber()" },
+          "endAt": { ".validate": "newData.isNumber() && newData.val() >= newData.parent().child('startAt').val()" },
+          "targetRef": { ".validate": "newData.isString() && newData.val().matches(/^(pin:[A-Za-z0-9_-]{1,40}|poi:[A-Za-z0-9_-]{1,40}:[A-Za-z0-9_-]{1,40})$/)" },
+          "setId": { ".validate": "newData.isString()" },
+          "createdBy": { ".validate": "newData.val() === $uid" },
+          "updatedAt": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+          }
+        }
+      }
+    },
+
+    "finds": {
+      "$gid": {
+        "$targetUid": {
+          // Only the two people involved can see a request or the discovery tokens inside it.
+          ".read": "auth.token.phone_number != null && (auth.uid === $targetUid || data.child('from').val() === auth.uid)",
+          // The requester creates it and may end it; the target answers it; either can remove it. Both must be in the crew.
+          ".write": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists() && root.child('groups').child($gid).child('members').child($targetUid).exists() && ((!data.exists() && newData.child('from').val() === auth.uid && newData.child('status').val() === 'requested' && $targetUid !== auth.uid) || (!newData.exists() && (data.child('from').val() === auth.uid || auth.uid === $targetUid)) || (data.exists() && auth.uid === $targetUid && newData.child('from').val() === data.child('from').val() && newData.child('fromToken').val() === data.child('fromToken').val() && (newData.child('status').val() === 'accepted' || newData.child('status').val() === 'declined')) || (data.exists() && data.child('from').val() === auth.uid && newData.child('from').val() === auth.uid && newData.child('status').val() === 'ended'))",
+          ".validate": "newData.hasChildren(['from', 'status', 'updatedAt'])",
+          "from": { ".validate": "newData.isString()" },
+          "status": { ".validate": "newData.val() === 'requested' || newData.val() === 'accepted' || newData.val() === 'declined' || newData.val() === 'ended'" },
+          "fromToken": { ".validate": "newData.isString() && newData.val().length <= 4000" },
+          "toToken": { ".validate": "newData.isString() && newData.val().length <= 4000" },
+          "updatedAt": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "events": {
+      ".read": "auth.token.phone_number != null"
+    }
+  }
+}

@@ -1,0 +1,304 @@
+import Foundation
+
+/// In-memory `LocationStore` that keeps the schema's live/$gid/$uid entries and
+/// simulates a few friends walking around, so the app runs with no backend.
+public final class MockLocationStore: LocationStore, @unchecked Sendable {
+    public struct Friend: Sendable {
+        public let uid: String
+        public let name: String
+        public let colorHex: String
+        fileprivate var lat: Double
+        fileprivate var lng: Double
+        fileprivate var heading: Double
+    }
+
+    private let lock = NSLock()
+    private var live: [String: [String: LiveLocation]] = [:]          // gid -> uid -> fix
+    private var continuations: [String: [UUID: AsyncStream<[String: LiveLocation]>.Continuation]] = [:]
+    private var friends: [Friend]
+    private var pinsByGroup: [String: [String: Pin]] = [:]
+    private var intentsByGroup: [String: [String: [String: Intent]]] = [:]
+    private var pinWatchers: [String: [UUID: AsyncStream<[String: Pin]>.Continuation]] = [:]
+    private var intentWatchers: [String: [UUID: AsyncStream<[String: [String: Intent]]>.Continuation]] = [:]
+    private var groupPlanFeeds: [String: Feed<[String: PlanItem]>] = [:]
+    private var memberPlanFeeds: [String: Feed<[String: [String: PlanItem]]>] = [:]
+    private var crewsById: [String: (meta: GroupMeta, members: Set<String>)] = [:]
+    private var simulation: Task<Void, Never>?
+    private let now: @Sendable () -> Int64
+
+    public static let defaultFriends: [(uid: String, name: String, color: String)] = [
+        ("friend-ava", "Ava", "#FF6B6B"),
+        ("friend-milo", "Milo", "#4ECDC4"),
+        ("friend-zoe", "Zoe", "#FFD93D"),
+    ]
+
+    /// - Parameters:
+    ///   - center: where the simulated friends start (lat, lng).
+    ///   - now: clock in ms since epoch; injectable for tests.
+    public init(center: (lat: Double, lng: Double) = (37.7694, -122.4862),
+                now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
+        self.now = now
+        self.friends = Self.defaultFriends.enumerated().map { i, f in
+            Friend(uid: f.uid, name: f.name, colorHex: f.color,
+                   lat: center.lat + Double(i - 1) * 0.0008,
+                   lng: center.lng + Double(i) * 0.0006,
+                   heading: Double(i) * 120)
+        }
+    }
+
+    public var friendProfiles: [String: UserProfile] {
+        Dictionary(uniqueKeysWithValues: friends.map {
+            ($0.uid, UserProfile(displayName: $0.name, avatarColor: $0.colorHex, createdAt: now()))
+        })
+    }
+
+    // MARK: LocationStore
+
+    public func restoreSession() -> String? { Self.meUid }
+    public func sendPhoneCode(to phone: String) async throws -> String { "mock-verification" }
+    public func verifyPhoneCode(_ code: String, verificationID: String) async throws -> String { Self.meUid }
+    public func signOut(groupId: String?) async throws {}
+
+    public func saveProfile(_ profile: UserProfile, uid: String) async throws {}
+
+    public func profiles(uid: String) -> AsyncStream<UserProfile> {
+        let friend = lock.withLock { friends.first(where: { $0.uid == uid }) }
+        return AsyncStream { continuation in
+            if let f = friend {
+                continuation.yield(UserProfile(displayName: f.name, avatarColor: f.colorHex, createdAt: now()))
+            }
+            continuation.finish()
+        }
+    }
+
+    public func pins(groupId: String) -> AsyncStream<[String: Pin]> {
+        AsyncStream { continuation in
+            let id = UUID()
+            let snapshot = lock.withLock { () -> [String: Pin] in
+                pinWatchers[groupId, default: [:]][id] = continuation
+                return pinsByGroup[groupId] ?? [:]
+            }
+            continuation.yield(snapshot)
+            continuation.onTermination = { [weak self] _ in self?.lock.withLock { self?.pinWatchers[groupId]?[id] = nil } }
+        }
+    }
+
+    public func createPin(_ pin: Pin, groupId: String) async throws -> String {
+        var pin = pin
+        pin.createdBy = Self.meUid
+        pin.createdAt = now()
+        let id = UUID().uuidString
+        let (snapshot, targets) = lock.withLock { () -> ([String: Pin], [AsyncStream<[String: Pin]>.Continuation]) in
+            pinsByGroup[groupId, default: [:]][id] = pin
+            return (pinsByGroup[groupId] ?? [:], Array((pinWatchers[groupId] ?? [:]).values))
+        }
+        targets.forEach { $0.yield(snapshot) }
+        return id
+    }
+
+    public func updatePin(_ pin: Pin, pinId: String, groupId: String) async throws {
+        let (snapshot, targets) = lock.withLock { () -> ([String: Pin], [AsyncStream<[String: Pin]>.Continuation]) in
+            if var existing = pinsByGroup[groupId]?[pinId] {
+                existing.kind = pin.kind; existing.title = pin.title; existing.note = pin.note; existing.icon = pin.icon
+                existing.lat = pin.lat; existing.lng = pin.lng; existing.meetAt = pin.meetAt
+                pinsByGroup[groupId]?[pinId] = existing
+            }
+            return (pinsByGroup[groupId] ?? [:], Array((pinWatchers[groupId] ?? [:]).values))
+        }
+        targets.forEach { $0.yield(snapshot) }
+    }
+
+    public func deletePin(groupId: String, pinId: String) async throws {
+        let (snapshot, targets) = lock.withLock { () -> ([String: Pin], [AsyncStream<[String: Pin]>.Continuation]) in
+            pinsByGroup[groupId]?[pinId] = nil
+            return (pinsByGroup[groupId] ?? [:], Array((pinWatchers[groupId] ?? [:]).values))
+        }
+        targets.forEach { $0.yield(snapshot) }
+    }
+
+    public func intents(groupId: String) -> AsyncStream<[String: [String: Intent]]> {
+        AsyncStream { continuation in
+            let id = UUID()
+            let snapshot = lock.withLock { () -> [String: [String: Intent]] in
+                intentWatchers[groupId, default: [:]][id] = continuation
+                return intentsByGroup[groupId] ?? [:]
+            }
+            continuation.yield(snapshot)
+            continuation.onTermination = { [weak self] _ in self?.lock.withLock { self?.intentWatchers[groupId]?[id] = nil } }
+        }
+    }
+
+    public func setIntent(groupId: String, ref: String, status: IntentStatus?, etaAt: Int64?) async throws {
+        let t = now()
+        let (snapshot, targets) = lock.withLock { () -> ([String: [String: Intent]], [AsyncStream<[String: [String: Intent]]>.Continuation]) in
+            if let status {
+                intentsByGroup[groupId, default: [:]][ref, default: [:]][Self.meUid] = Intent(status: status, etaAt: etaAt, updatedAt: t)
+            } else {
+                intentsByGroup[groupId]?[ref]?[Self.meUid] = nil
+            }
+            return (intentsByGroup[groupId] ?? [:], Array((intentWatchers[groupId] ?? [:]).values))
+        }
+        targets.forEach { $0.yield(snapshot) }
+    }
+
+    private func groupFeed(_ gid: String) -> Feed<[String: PlanItem]> {
+        lock.withLock { groupPlanFeeds[gid] ?? { let f = Feed<[String: PlanItem]>([:]); groupPlanFeeds[gid] = f; return f }() }
+    }
+
+    private func memberFeed(_ gid: String) -> Feed<[String: [String: PlanItem]]> {
+        lock.withLock { memberPlanFeeds[gid] ?? { let f = Feed<[String: [String: PlanItem]]>([:]); memberPlanFeeds[gid] = f; return f }() }
+    }
+
+    public func groupPlan(groupId: String) -> AsyncStream<[String: PlanItem]> { groupFeed(groupId).stream() }
+    public func memberPlans(groupId: String) -> AsyncStream<[String: [String: PlanItem]]> { memberFeed(groupId).stream() }
+
+    public func savePlan(_ item: PlanItem, id: String?, mine: Bool, groupId: String) async throws -> String {
+        let planId = id ?? UUID().uuidString
+        var plan = item
+        plan.updatedAt = now()
+        if id == nil { plan.createdBy = Self.meUid }
+        if mine {
+            memberFeed(groupId).mutate { $0[Self.meUid, default: [:]][planId] = plan }
+        } else {
+            groupFeed(groupId).mutate { $0[planId] = plan }
+        }
+        return planId
+    }
+
+    public func deletePlan(id: String, mine: Bool, groupId: String) async throws {
+        if mine { memberFeed(groupId).mutate { $0[Self.meUid]?[id] = nil } }
+        else { groupFeed(groupId).mutate { $0[id] = nil } }
+    }
+
+    // Crews live in memory only; a fresh launch starts with none.
+    public func myCrew(uid: String) async -> CrewInfo? {
+        lock.withLock { crewsById.first(where: { $0.value.members.contains(uid) }).map { CrewInfo(groupId: $0.key, meta: $0.value.meta) } }
+    }
+
+    public func createCrew(name: String, uid: String, expiresAt: Int64) async throws -> CrewInfo {
+        let code = JoinCodeGenerator.generate()
+        let gid = UUID().uuidString
+        let meta = GroupMeta(name: name, createdBy: uid, createdAt: now(), joinCode: code, expiresAt: expiresAt)
+        lock.withLock { crewsById[gid] = (meta, [uid]) }
+        return CrewInfo(groupId: gid, meta: meta)
+    }
+
+    public func joinCrew(code: String, uid: String) async throws -> CrewInfo {
+        let code = code.trimmingCharacters(in: .whitespaces).uppercased()
+        guard JoinCodeGenerator.isValid(code) else { throw CrewError.invalidCode }
+        let nowMs = now()
+        return try lock.withLock {
+            guard let (gid, crew) = crewsById.first(where: { $0.value.meta.joinCode == code }) else { throw CrewError.codeNotFound }
+            guard crew.meta.expiresAt > nowMs else { throw CrewError.codeExpired }
+            crewsById[gid]?.members.insert(uid)
+            return CrewInfo(groupId: gid, meta: crew.meta)
+        }
+    }
+
+    public func leaveCrew(groupId: String, uid: String) async throws {
+        lock.withLock { _ = crewsById[groupId]?.members.remove(uid) }
+        lock.withLock { _ = live[groupId]?.removeValue(forKey: uid) }
+    }
+
+    public func setForeground(groupId: String, foreground: Bool) async throws {
+        let existing = lock.withLock { live[groupId]?[Self.meUid] }
+        guard var loc = existing else { return }
+        loc.foreground = foreground
+        write(loc, uid: Self.meUid, groupId: groupId)
+    }
+
+    // Ultra-wideband needs two real phones, so the mock never has a find request.
+    public func watchFind(groupId: String, targetUid: String) -> AsyncStream<FindRequest?> {
+        AsyncStream { $0.yield(nil) }
+    }
+    public func createFind(groupId: String, targetUid: String, fromToken: String) async throws {}
+    public func answerFind(groupId: String, targetUid: String, accept: Bool, toToken: String?) async throws {}
+    public func endFind(groupId: String, targetUid: String) async throws {}
+
+    public func announcePresence(groupId: String, sharing: SharingState, foreground: Bool) async throws {
+        let existing = lock.withLock { live[groupId]?[Self.meUid] }
+        var loc = existing ?? LiveLocation()
+        loc.sharing = sharing
+        loc.foreground = foreground
+        loc.online = true
+        loc.lastSeen = now()
+        write(loc, uid: Self.meUid, groupId: groupId)
+    }
+
+    public func publish(_ location: LiveLocation, groupId: String) async throws {
+        write(location, uid: Self.meUid, groupId: groupId)
+    }
+
+    public func crewLocations(groupId: String) -> AsyncStream<[String: LiveLocation]> {
+        AsyncStream { continuation in
+            let id = UUID()
+            lock.lock()
+            continuations[groupId, default: [:]][id] = continuation
+            let snapshot = live[groupId] ?? [:]
+            lock.unlock()
+            continuation.yield(snapshot)
+            continuation.onTermination = { [weak self] _ in
+                guard let self else { return }
+                self.lock.lock()
+                self.continuations[groupId]?[id] = nil
+                self.lock.unlock()
+            }
+        }
+    }
+
+    // MARK: Simulation
+
+    public static let meUid = "me"
+
+    /// Advances every simulated friend one step and publishes their fix.
+    public func simulateStep(groupId: String) {
+        lock.lock()
+        for i in friends.indices {
+            friends[i].heading += Double.random(in: -25...25)
+            let rad = friends[i].heading * .pi / 180
+            let step = 0.00004                                 // ~4 m per tick
+            friends[i].lat += cos(rad) * step
+            friends[i].lng += sin(rad) * step
+        }
+        let moved = friends
+        lock.unlock()
+
+        let t = now()
+        for f in moved {
+            write(LiveLocation(lat: f.lat, lng: f.lng, acc: 8, heading: (f.heading.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360),
+                               speed: 1.3, fixTs: t, ts: t, battery: 0.8,
+                               sharing: .live, online: true, lastSeen: t),
+                  uid: f.uid, groupId: groupId)
+        }
+    }
+
+    public func startSimulation(groupId: String, interval: Duration = .seconds(2)) {
+        stopSimulation()
+        simulateStep(groupId: groupId)
+        simulation = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: interval)
+                self?.simulateStep(groupId: groupId)
+            }
+        }
+    }
+
+    public func stopSimulation() {
+        simulation?.cancel()
+        simulation = nil
+    }
+
+    // MARK: Internals
+
+    private func write(_ location: LiveLocation, uid: String, groupId: String) {
+        var loc = location
+        let t = now()
+        loc.ts = t                                             // server timestamp stand-in
+        lock.lock()
+        live[groupId, default: [:]][uid] = loc
+        let snapshot = live[groupId] ?? [:]
+        let targets = Array((continuations[groupId] ?? [:]).values)
+        lock.unlock()
+        targets.forEach { $0.yield(snapshot) }
+    }
+}

@@ -1,0 +1,41 @@
+name: Festy
+options:
+  bundleIdPrefix: app.festy
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  FestyCore:
+    path: .
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    from: 11.0.0
+targets:
+  Festy:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: FestyCore
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseDatabase
+    info:
+      path: Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSLocationWhenInUseUsageDescription: "Festy shares your position with your crew so friends can find you, even while your screen is locked."
+        NSNearbyInteractionUsageDescription: "Festy uses ultra-wideband to point you to a friend, to within a step or two, when you are close."
+        NSNearbyInteractionAllowOnceUsageDescription: "Festy uses ultra-wideband to point you to a friend, to within a step or two, when you are close."
+        NSCameraUsageDescription: "Festy uses the camera, only while you are finding a friend, to work out which way they are. Nothing is recorded or saved."
+        UIBackgroundModes: [location, remote-notification]
+        # Phone sign-in falls back to a reCAPTCHA web check that returns through this scheme (the encoded GOOGLE_APP_ID).
+        CFBundleURLTypes:
+          - CFBundleURLSchemes: [app-1-1097706450119-ios-732345514e107e513ee2e2]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.enzee.festy
+      SWIFT_VERSION: "5.0"
+      DEVELOPMENT_TEAM: PYGXCAN4B3
+      CODE_SIGN_STYLE: Automatic

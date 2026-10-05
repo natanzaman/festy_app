@@ -1,0 +1,11 @@
+.build/
+.swiftpm/
+*.xcodeproj/xcuserdata/
+xcuserdata/
+DerivedData/
+.DS_Store
+App/GoogleService-Info.plist
+rules/node_modules/
+*-debug.log
+.firebase/
+build/

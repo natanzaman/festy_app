@@ -1,0 +1,434 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		091A7425F42AB9F3A839A3B3 /* CrewMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5764A52538D18E94DC211A24 /* CrewMapView.swift */; };
+		0A313082C8E7FD9126EBA56B /* DiagnosticsLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8414D81C083B986A0B64B012 /* DiagnosticsLog.swift */; };
+		0BC4FA8DD6227B81F0A359F7 /* PinViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EE638CA6EACDC7E1ECAB83E /* PinViews.swift */; };
+		2127F8AA8AD5E507CFE1EFE0 /* FestyCore in Frameworks */ = {isa = PBXBuildFile; productRef = BEE0EED0F49E77300A46E8C1 /* FestyCore */; };
+		2ACD926311F54ECB71271AB6 /* UserCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9839352EABA38942E994F752 /* UserCardView.swift */; };
+		2B6651530DB55FA2020021C7 /* FestyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4E81C58F87D7155CA638941 /* FestyApp.swift */; };
+		4AD76533ACA9A1744801FDEE /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 4DC6B7A81054EE878D85BC4F /* GoogleService-Info.plist */; };
+		59569F57AABB24B0406DE124 /* ScheduleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 559BDD9858A9B74E8421B8E9 /* ScheduleViews.swift */; };
+		77F8EE4691678A76BE30EF3C /* RosterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26516BE051048A7DE1E913FB /* RosterView.swift */; };
+		7C6F08F636B4B34BB9BEB6D0 /* PreciseFinder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75E24EF6F13F8B7051C8DACF /* PreciseFinder.swift */; };
+		A38233F78A91F9D6D6A57C23 /* CrewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A197332951A310EBDEB7EFB3 /* CrewModel.swift */; };
+		A9083DB38C82F396334340D2 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 6B555AB4F6AB79FA5E4D982F /* FirebaseAuth */; };
+		B494322D0992F734FFBBEC1D /* NavViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A42D6D4266797DAD433E2BEE /* NavViews.swift */; };
+		C70D93B3C63A6BFF96E14306 /* FirebaseLocationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CFD81D5D74ECE64535C2281 /* FirebaseLocationStore.swift */; };
+		E6B329F050BB7BB404892CF4 /* LocationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45E723360305B283638FEA10 /* LocationManager.swift */; };
+		ED02A52F02EC768F36189CE4 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE79C763903B07C85DD0ED07 /* OnboardingView.swift */; };
+		ED4D156991EA41B3BB4D60CE /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1240C7EED61944DA65D0343E /* SignInView.swift */; };
+		ED7C37024DB94423529CB80C /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 065D66526C81160C438C43FF /* FirebaseCore */; };
+		F0C7A4CDAC8B7934168C62AD /* FirebaseDatabase in Frameworks */ = {isa = PBXBuildFile; productRef = 1695FCFF255ADF70A7C6B338 /* FirebaseDatabase */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0CFD81D5D74ECE64535C2281 /* FirebaseLocationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseLocationStore.swift; sourceTree = "<group>"; };
+		1240C7EED61944DA65D0343E /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
+		26516BE051048A7DE1E913FB /* RosterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RosterView.swift; sourceTree = "<group>"; };
+		45E723360305B283638FEA10 /* LocationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationManager.swift; sourceTree = "<group>"; };
+		4DC6B7A81054EE878D85BC4F /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
+		559BDD9858A9B74E8421B8E9 /* ScheduleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleViews.swift; sourceTree = "<group>"; };
+		5764A52538D18E94DC211A24 /* CrewMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewMapView.swift; sourceTree = "<group>"; };
+		75E24EF6F13F8B7051C8DACF /* PreciseFinder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreciseFinder.swift; sourceTree = "<group>"; };
+		7EE638CA6EACDC7E1ECAB83E /* PinViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinViews.swift; sourceTree = "<group>"; };
+		8414D81C083B986A0B64B012 /* DiagnosticsLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsLog.swift; sourceTree = "<group>"; };
+		9839352EABA38942E994F752 /* UserCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserCardView.swift; sourceTree = "<group>"; };
+		A197332951A310EBDEB7EFB3 /* CrewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewModel.swift; sourceTree = "<group>"; };
+		A42D6D4266797DAD433E2BEE /* NavViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavViews.swift; sourceTree = "<group>"; };
+		C4E81C58F87D7155CA638941 /* FestyApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FestyApp.swift; sourceTree = "<group>"; };
+		CE79C763903B07C85DD0ED07 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		E5C7AC1A6AE79CE872DA6F18 /* Festy.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Festy.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E659B901F43E099EB1E3F226 /* festy_app */ = {isa = PBXFileReference; lastKnownFileType = folder; name = festy_app; path = .; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AA74D37FFA144207C49E4480 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2127F8AA8AD5E507CFE1EFE0 /* FestyCore in Frameworks */,
+				ED7C37024DB94423529CB80C /* FirebaseCore in Frameworks */,
+				A9083DB38C82F396334340D2 /* FirebaseAuth in Frameworks */,
+				F0C7A4CDAC8B7934168C62AD /* FirebaseDatabase in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		71CFDACAB326BD11AA125490 = {
+			isa = PBXGroup;
+			children = (
+				D291CD834723619055BB7CA6 /* App */,
+				FA0D0AF053ED2C2C4D1E22CC /* Packages */,
+				D4E5ECF5DA39DD969FA42956 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D291CD834723619055BB7CA6 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				5764A52538D18E94DC211A24 /* CrewMapView.swift */,
+				A197332951A310EBDEB7EFB3 /* CrewModel.swift */,
+				8414D81C083B986A0B64B012 /* DiagnosticsLog.swift */,
+				C4E81C58F87D7155CA638941 /* FestyApp.swift */,
+				0CFD81D5D74ECE64535C2281 /* FirebaseLocationStore.swift */,
+				4DC6B7A81054EE878D85BC4F /* GoogleService-Info.plist */,
+				45E723360305B283638FEA10 /* LocationManager.swift */,
+				A42D6D4266797DAD433E2BEE /* NavViews.swift */,
+				CE79C763903B07C85DD0ED07 /* OnboardingView.swift */,
+				7EE638CA6EACDC7E1ECAB83E /* PinViews.swift */,
+				75E24EF6F13F8B7051C8DACF /* PreciseFinder.swift */,
+				26516BE051048A7DE1E913FB /* RosterView.swift */,
+				559BDD9858A9B74E8421B8E9 /* ScheduleViews.swift */,
+				1240C7EED61944DA65D0343E /* SignInView.swift */,
+				9839352EABA38942E994F752 /* UserCardView.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		D4E5ECF5DA39DD969FA42956 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E5C7AC1A6AE79CE872DA6F18 /* Festy.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		FA0D0AF053ED2C2C4D1E22CC /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				E659B901F43E099EB1E3F226 /* festy_app */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A2C7D2121EA0B58FFC806F2E /* Festy */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 13124411A01B73A8628F8E7B /* Build configuration list for PBXNativeTarget "Festy" */;
+			buildPhases = (
+				85A224C4DF37D676C5BA7C4A /* Sources */,
+				D1B151C174C688B2C6E94C7C /* Resources */,
+				AA74D37FFA144207C49E4480 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Festy;
+			packageProductDependencies = (
+				BEE0EED0F49E77300A46E8C1 /* FestyCore */,
+				065D66526C81160C438C43FF /* FirebaseCore */,
+				6B555AB4F6AB79FA5E4D982F /* FirebaseAuth */,
+				1695FCFF255ADF70A7C6B338 /* FirebaseDatabase */,
+			);
+			productName = Festy;
+			productReference = E5C7AC1A6AE79CE872DA6F18 /* Festy.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		82D444F1EB96B0FE02F8CC65 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					A2C7D2121EA0B58FFC806F2E = {
+						DevelopmentTeam = PYGXCAN4B3;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = D9A07826D7FCB354F1316405 /* Build configuration list for PBXProject "Festy" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 71CFDACAB326BD11AA125490;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				31560391A92CC40172EC5857 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				8FE311AB52F7D146C3C078E4 /* XCLocalSwiftPackageReference "." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D4E5ECF5DA39DD969FA42956 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A2C7D2121EA0B58FFC806F2E /* Festy */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D1B151C174C688B2C6E94C7C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4AD76533ACA9A1744801FDEE /* GoogleService-Info.plist in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		85A224C4DF37D676C5BA7C4A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				091A7425F42AB9F3A839A3B3 /* CrewMapView.swift in Sources */,
+				A38233F78A91F9D6D6A57C23 /* CrewModel.swift in Sources */,
+				0A313082C8E7FD9126EBA56B /* DiagnosticsLog.swift in Sources */,
+				2B6651530DB55FA2020021C7 /* FestyApp.swift in Sources */,
+				C70D93B3C63A6BFF96E14306 /* FirebaseLocationStore.swift in Sources */,
+				E6B329F050BB7BB404892CF4 /* LocationManager.swift in Sources */,
+				B494322D0992F734FFBBEC1D /* NavViews.swift in Sources */,
+				ED02A52F02EC768F36189CE4 /* OnboardingView.swift in Sources */,
+				0BC4FA8DD6227B81F0A359F7 /* PinViews.swift in Sources */,
+				7C6F08F636B4B34BB9BEB6D0 /* PreciseFinder.swift in Sources */,
+				77F8EE4691678A76BE30EF3C /* RosterView.swift in Sources */,
+				59569F57AABB24B0406DE124 /* ScheduleViews.swift in Sources */,
+				ED4D156991EA41B3BB4D60CE /* SignInView.swift in Sources */,
+				2ACD926311F54ECB71271AB6 /* UserCardView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		41F67DAD056B248D812EAA63 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = PYGXCAN4B3;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.enzee.festy;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		95D427A6B39295DD72FC505F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = PYGXCAN4B3;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.enzee.festy;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		AD07942993A548D68044C975 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		FBC6268E7E35BB6F9EFA734A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		13124411A01B73A8628F8E7B /* Build configuration list for PBXNativeTarget "Festy" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				95D427A6B39295DD72FC505F /* Debug */,
+				41F67DAD056B248D812EAA63 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D9A07826D7FCB354F1316405 /* Build configuration list for PBXProject "Festy" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AD07942993A548D68044C975 /* Debug */,
+				FBC6268E7E35BB6F9EFA734A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		8FE311AB52F7D146C3C078E4 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		31560391A92CC40172EC5857 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 11.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		065D66526C81160C438C43FF /* FirebaseCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 31560391A92CC40172EC5857 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCore;
+		};
+		1695FCFF255ADF70A7C6B338 /* FirebaseDatabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 31560391A92CC40172EC5857 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseDatabase;
+		};
+		6B555AB4F6AB79FA5E4D982F /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 31560391A92CC40172EC5857 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		BEE0EED0F49E77300A46E8C1 /* FestyCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FestyCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 82D444F1EB96B0FE02F8CC65 /* Project object */;
+}

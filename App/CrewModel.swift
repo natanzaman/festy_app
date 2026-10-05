@@ -1,0 +1,524 @@
+import Foundation
+import Observation
+import CoreLocation
+import FestyCore
+
+/// Drives the app: sign-in, which crew I'm in, the crew's live locations, and my own fix.
+@MainActor
+@Observable
+final class CrewModel {
+    enum NavTarget: Equatable { case friend(String), pin(String) }
+
+    /// What the guidance card shows: where the target is relative to me.
+    struct NavState {
+        let name: String
+        let coordinate: CLLocationCoordinate2D?
+        let distance: Double?
+        let bearing: Double?
+        var accuracy: Double? = nil                  // GPS error of the distance: both phones' errors combined
+        var friendUid: String? = nil
+        var friendIsOpen: Bool = false               // their Festy is open on screen, so precise finding can reach them
+        var arrived: Bool { (distance ?? .infinity) <= Navigation.arrivedMeters }
+        /// Whether the arrow is worth trusting at this range.
+        var directionReliable: Bool {
+            guard let distance else { return false }
+            return Navigation.isDirectionReliable(distance: distance, accuracy: accuracy)
+        }
+    }
+
+    enum Phase: Equatable { case loading, needsSignIn, needsCrew, inCrew(CrewInfo) }
+
+    private(set) var phase: Phase = .loading
+    private(set) var locations: [String: LiveLocation] = [:]
+    private(set) var profiles: [String: UserProfile] = [:]
+    private(set) var myUid: String = MockLocationStore.meUid
+    private(set) var status: String?
+    private(set) var locationDenied = false
+    private(set) var pins: [String: Pin] = [:]
+    private(set) var intents: [String: [String: Intent]] = [:]      // ref -> uid -> intent
+    private(set) var movingPinId: String?
+    private(set) var myLocation: CLLocation?
+    private(set) var myHeading: Double?                 // degrees clockwise from true north; nil without a compass
+    private(set) var navTarget: NavTarget?
+    private(set) var isForeground = true
+    let finder = PreciseFinder()
+    private(set) var groupPlan: [String: PlanItem] = [:]
+    private(set) var memberPlans: [String: [String: PlanItem]] = [:] // uid -> item id -> plan
+    private(set) var codeSent = false
+    private var verificationID: String?
+    var sharing: SharingState = .live
+
+    /// Shown on my marker for friends; remembered across launches.
+    var displayName: String = UserDefaults.standard.string(forKey: "displayName") ?? "" {
+        didSet { UserDefaults.standard.set(displayName, forKey: "displayName") }
+    }
+
+    /// Built on first use, after launch: Firebase Auth must be created once UIKit has installed the app delegate,
+    /// or phone sign-in can't attach to it.
+    @ObservationIgnored private lazy var store: LocationStore = makeStore()
+    @ObservationIgnored private let makeStore: () -> LocationStore
+    private let locationManager = LocationManager()
+    private var started = false
+    private var crewTask: Task<Void, Never>?
+    private var pinsTask: Task<Void, Never>?
+    private var intentsTask: Task<Void, Never>?
+    private var planTasks: [Task<Void, Never>] = []
+    private var profileTasks: [String: Task<Void, Never>] = [:]
+    private var heartbeat: Task<Void, Never>?
+    private var lastPublishMs: Int64 = 0
+    @ObservationIgnored private var lastFix: CLLocation?
+
+    init(makeStore: @escaping () -> LocationStore) {
+        self.makeStore = makeStore
+        NotificationCenter.default.addObserver(forName: .festyWriteFailed, object: nil, queue: .main) { [weak self] note in
+            let reason = (note.object as? Error)?.localizedDescription ?? "unknown error"
+            Task { @MainActor in self?.status = "Couldn't save that: " + reason }
+        }
+    }
+
+    private var groupId: String? {
+        if case .inCrew(let crew) = phase { crew.groupId } else { nil }
+    }
+
+    struct Member: Identifiable {
+        let id: String
+        let profile: UserProfile?
+        let location: LiveLocation
+        var isMe: Bool
+    }
+
+    /// Everyone in the crew with a live entry, me first, then by name.
+    var members: [Member] {
+        locations.map { Member(id: $0.key, profile: profiles[$0.key], location: $0.value, isMe: $0.key == myUid) }
+            .sorted { ($0.isMe ? 0 : 1, $0.profile?.displayName ?? "") < ($1.isMe ? 0 : 1, $1.profile?.displayName ?? "") }
+    }
+
+    // MARK: Lifecycle
+
+    func start() {
+        guard !started else { return }
+        started = true
+        Task {
+            if let uid = store.restoreSession() {
+                await didSignIn(uid)
+            } else {
+                phase = .needsSignIn
+            }
+        }
+    }
+
+    /// Sends the verification text. Accepts "650 555 0101", "(650) 555-0101" or "+16505550101".
+    func sendCode(phone: String) async {
+        await run { [self] in
+            verificationID = try await store.sendPhoneCode(to: Self.e164(phone))
+            codeSent = true
+        }
+    }
+
+    func verify(code: String) async {
+        guard let id = verificationID else { return }
+        await run { [self] in
+            let uid = try await store.verifyPhoneCode(code.trimmingCharacters(in: .whitespaces), verificationID: id)
+            codeSent = false
+            verificationID = nil
+            await didSignIn(uid)
+        }
+    }
+
+    func resetPhoneEntry() {
+        codeSent = false
+        verificationID = nil
+        status = nil
+    }
+
+    func signOut() async {
+        await run { [self] in
+            try await store.signOut(groupId: groupId)
+            stopCrewTasks()
+            heartbeat?.cancel()
+            lastFix = nil
+            phase = .needsSignIn
+        }
+    }
+
+    private func didSignIn(_ uid: String) async {
+        myUid = uid
+        // Location starts only after sign-in so the first fix is never lost to an unauthenticated write.
+        locationManager.onFix = { [weak self] fix in self?.publish(fix) }
+        locationManager.onHeading = { [weak self] heading in self?.myHeading = heading }
+        locationManager.setHeadingEnabled(true)
+        locationManager.onAuthorizationChange = { [weak self] status in
+            self?.locationDenied = (status == .denied || status == .restricted)
+        }
+        locationManager.start()
+        startHeartbeat()
+        if let crew = await store.myCrew(uid: uid) {
+            enter(crew)
+        } else {
+            phase = .needsCrew
+        }
+    }
+
+    /// US numbers may be typed without the country code.
+    static func e164(_ raw: String) -> String {
+        let digits = raw.filter(\.isNumber)
+        if raw.trimmingCharacters(in: .whitespaces).hasPrefix("+") { return "+" + digits }
+        return digits.count == 10 ? "+1" + digits : "+" + digits
+    }
+
+    func createCrew(name: String) async {
+        await run { [self] in
+            let expires = Self.nowMs() + FestyConfig.crewTTLms
+            enter(try await store.createCrew(name: name, uid: myUid, expiresAt: expires))
+        }
+    }
+
+    func joinCrew(code: String) async {
+        await run { [self] in enter(try await store.joinCrew(code: code, uid: myUid)) }
+    }
+
+    func leaveCrew() async {
+        guard let gid = groupId else { return }
+        await run { [self] in
+            try await store.leaveCrew(groupId: gid, uid: myUid)
+            stopCrewTasks()
+            phase = .needsCrew
+        }
+    }
+
+    // MARK: Internals
+
+    /// Firebase often hides the real cause of a failure inside an "internal error"; dig it out so it can be read on screen.
+    static func describe(_ error: Error) -> String {
+        let ns = error as NSError
+        var parts = [error.localizedDescription]
+        if let name = ns.userInfo["FIRAuthErrorUserInfoNameKey"] as? String { parts.append(name) }
+        if let under = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+            parts.append("\(under.domain) \(under.code): \(under.localizedDescription)")
+            if let data = under.userInfo["data"] { parts.append("\(data)") }
+            if let resp = under.userInfo["FIRAuthErrorUserInfoDeserializedResponseKey"] { parts.append("\(resp)") }
+        }
+        parts.append("(\(ns.domain) \(ns.code))")
+        return parts.joined(separator: "\n")
+    }
+
+    private func run(_ work: () async throws -> Void) async {
+        status = nil
+        do { try await work() } catch { status = Self.describe(error); NSLog("[Festy] error: %@", Self.describe(error)) }
+    }
+
+    private func stopCrewTasks() {
+        finder.detach()
+        crewTask?.cancel(); pinsTask?.cancel(); intentsTask?.cancel()
+        planTasks.forEach { $0.cancel() }; planTasks = []
+        profileTasks.values.forEach { $0.cancel() }
+        profileTasks = [:]
+        locations = [:]; pins = [:]; intents = [:]; groupPlan = [:]; memberPlans = [:]; navTarget = nil
+    }
+
+    private func enter(_ crew: CrewInfo) {
+        if let mock = store as? MockLocationStore { mock.startSimulation(groupId: crew.groupId) }
+        phase = .inCrew(crew)
+        Task { await saveMyProfile() }
+        Task { [store, sharing, isForeground] in try? await store.announcePresence(groupId: crew.groupId, sharing: sharing, foreground: isForeground) }
+        finder.attach(store: store, groupId: crew.groupId, myUid: myUid)
+        crewTask?.cancel()
+        crewTask = Task { [store] in
+            for await snapshot in store.crewLocations(groupId: crew.groupId) {
+                self.locations = snapshot
+                self.updateRate()
+                watchProfiles(snapshot.keys)
+            }
+        }
+        pinsTask?.cancel()
+        pinsTask = Task { [store] in
+            for await snapshot in store.pins(groupId: crew.groupId) {
+                self.reconcileMovedPins(old: self.pins, new: snapshot)
+                self.pins = snapshot
+                if case .pin(let id) = self.navTarget, snapshot[id] == nil { self.navTarget = nil }   // the pin was deleted
+            }
+        }
+        intentsTask?.cancel()
+        intentsTask = Task { [store] in
+            for await snapshot in store.intents(groupId: crew.groupId) { self.intents = snapshot }
+        }
+        planTasks.forEach { $0.cancel() }
+        planTasks = [
+            Task { [store] in for await snapshot in store.groupPlan(groupId: crew.groupId) { self.groupPlan = snapshot } },
+            Task { [store] in for await snapshot in store.memberPlans(groupId: crew.groupId) { self.memberPlans = snapshot } },
+        ]
+        republishLastFix()
+    }
+
+    private func saveMyProfile() async {
+        let name = displayName.trimmingCharacters(in: .whitespaces)
+        let profile = UserProfile(displayName: name.isEmpty ? "Friend" : name, avatarColor: Self.color(for: myUid), createdAt: 0)
+        profiles[myUid] = profile
+        try? await store.saveProfile(profile, uid: myUid)
+    }
+
+    /// Keeps each crew member's profile live, so renames show up without relaunching.
+    private func watchProfiles(_ uids: Dictionary<String, LiveLocation>.Keys) {
+        for uid in uids where profileTasks[uid] == nil && uid != myUid {
+            profileTasks[uid] = Task { [store] in
+                for await profile in store.profiles(uid: uid) { self.profiles[uid] = profile }
+            }
+        }
+    }
+
+    /// Stable marker colour derived from the uid.
+    static func color(for uid: String) -> String {
+        let palette = ["#FF6B6B", "#4ECDC4", "#FFD93D", "#5B8DEF", "#B084F5", "#FF9F45"]
+        let sum = uid.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }   // stable across launches, unlike hashValue
+        return palette[sum % palette.count]
+    }
+
+    // MARK: Navigation
+
+    func navigate(to target: NavTarget) {
+        navTarget = target
+        navigationChanged()
+    }
+
+    func stopNavigation() {
+        navTarget = nil
+        navigationChanged()
+    }
+
+    /// Tells the friend (through my live entry) that I'm coming, so their phone speeds up too, and speeds mine up.
+    private func navigationChanged() {
+        updateRate()
+        republishLastFix()
+    }
+
+    /// While someone is navigating to me, or I to someone, updates every second or two beat saving battery.
+    private var highRate: Bool { navTarget != nil || locations.values.contains { $0.navTo == myUid } }
+
+    private func updateRate() { locationManager.setHighRate(highRate) }
+
+    private var navTargetUid: String? {
+        if case .friend(let uid) = navTarget { uid } else { nil }
+    }
+
+    /// Heading updates cost battery, so they run only while the app is on screen. Friends also learn whether Festy is open,
+    /// which decides if precise finding can reach me.
+    func setForeground(_ active: Bool) {
+        isForeground = active
+        DiagnosticsLog.write("app foreground=\(active) thermal=\(ProcessInfo.processInfo.thermalState.rawValue)")
+        locationManager.setHeadingEnabled(active)
+        guard let gid = groupId else { return }
+        Task { [store] in try? await store.setForeground(groupId: gid, foreground: active) }
+    }
+
+    var navigation: NavState? { navTarget.flatMap(navState(for:)) }
+
+    /// Straight-line guidance from my GPS position to a friend or a pin.
+    func navState(for target: NavTarget) -> NavState? {
+        let name: String
+        let coordinate: CLLocationCoordinate2D?
+        switch target {
+        case .friend(let uid):
+            name = profiles[uid]?.displayName ?? "…"
+            coordinate = locations[uid]?.coordinate                 // nil while they are paused or offline
+        case .pin(let id):
+            guard let pin = pins[id] else { return nil }
+            name = pin.title
+            coordinate = pin.coordinate
+        }
+        var friendUid: String?, friendOpen = false, theirAccuracy: Double?
+        if case .friend(let uid) = target {
+            friendUid = uid
+            let entry = locations[uid]
+            friendOpen = (entry?.online ?? false) && (entry?.foreground ?? false)
+            theirAccuracy = entry?.acc
+        }
+        guard let me = myLocation?.coordinate, let coordinate else {
+            return NavState(name: name, coordinate: coordinate, distance: nil, bearing: nil,
+                            friendUid: friendUid, friendIsOpen: friendOpen)
+        }
+        let mine = myLocation.map { $0.horizontalAccuracy >= 0 ? $0.horizontalAccuracy : nil } ?? nil
+        return NavState(name: name, coordinate: coordinate, distance: Navigation.distance(from: me, to: coordinate),
+                        bearing: Navigation.bearing(from: me, to: coordinate),
+                        accuracy: Navigation.combinedAccuracy(mine: mine, theirs: theirAccuracy),
+                        friendUid: friendUid, friendIsOpen: friendOpen)
+    }
+
+    // MARK: Schedule
+
+    var timeline: [TimelineEntry] { PlanTimeline.merge(crew: groupPlan, members: memberPlans) }
+
+    /// Crew plans can be edited by anyone in the crew; a personal plan only by its owner.
+    func canEdit(_ entry: TimelineEntry) -> Bool {
+        if case .member(let uid) = entry.owner { return uid == myUid }
+        return true
+    }
+
+    func ownerLabel(_ entry: TimelineEntry) -> String {
+        switch entry.owner {
+        case .crew: "Crew"
+        case .member(let uid): uid == myUid ? "You" : (profiles[uid]?.displayName ?? "…")
+        }
+    }
+
+    func savePlan(title: String, start: Date, end: Date?, pinId: String?, mine: Bool, editing: TimelineEntry?) async {
+        guard let gid = groupId else { return }
+        await run { [self] in
+            let item = PlanItem(title: title, startAt: Self.ms(start), endAt: end.map(Self.ms),
+                                targetRef: pinId.map(Pin.ref), createdBy: editing?.item.createdBy ?? myUid)
+            _ = try await store.savePlan(item, id: editing?.itemId, mine: editing.map { $0.owner != .crew } ?? mine, groupId: gid)
+            // Planning to be somewhere yourself means you're going there.
+            if mine, let pinId, myStatus(for: pinId) == nil {
+                try? await store.setIntent(groupId: gid, ref: Pin.ref(pinId), status: .going, etaAt: nil)
+            }
+        }
+    }
+
+    func deletePlan(_ entry: TimelineEntry) async {
+        guard let gid = groupId, canEdit(entry) else { return }
+        await run { [self] in try await store.deletePlan(id: entry.itemId, mine: entry.owner != .crew, groupId: gid) }
+    }
+
+    private static func ms(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1000) }
+
+    // MARK: Pins and meetups
+
+    /// Where I last was, for dropping a pin "here".
+    var myCoordinate: CLLocationCoordinate2D? { lastFix?.coordinate }
+
+    func dropPin(kind: PinKind, title: String, note: String, icon: String, at coordinate: CLLocationCoordinate2D, meetAt: Date?) async {
+        guard let gid = groupId else { return }
+        await run { [self] in
+            let pin = Pin(kind: kind, title: title, note: note.isEmpty ? nil : note, lat: coordinate.latitude,
+                          lng: coordinate.longitude, icon: icon, meetAt: meetAt.map { Int64($0.timeIntervalSince1970 * 1000) },
+                          createdBy: myUid)
+            let id = try await store.createPin(pin, groupId: gid)
+            // The person who drops a pin is going to it, which is what "who's going" is for.
+            try? await store.setIntent(groupId: gid, ref: Pin.ref(id), status: .going, etaAt: nil)
+        }
+    }
+
+    func canEdit(_ pin: Pin) -> Bool { canDelete(pin) }
+
+    /// Saves edits to a pin; `coordinate` moves it, nil leaves it where it is.
+    func updatePin(id: String, kind: PinKind, title: String, note: String, icon: String, meetAt: Date?,
+                   coordinate: CLLocationCoordinate2D?) async {
+        guard let gid = groupId, var pin = pins[id] else { return }
+        pin.kind = kind; pin.title = title; pin.note = note.isEmpty ? nil : note; pin.icon = icon
+        pin.meetAt = kind == .meetup ? meetAt.map(Self.ms) : nil
+        if let coordinate { pin.lat = coordinate.latitude; pin.lng = coordinate.longitude }
+        await run { [self] in try await store.updatePin(pin, pinId: id, groupId: gid) }
+    }
+
+    func beginMove(_ pinId: String) { movingPinId = pinId }
+    func cancelMove() { movingPinId = nil }
+
+    func finishMove(at coordinate: CLLocationCoordinate2D) async {
+        guard let id = movingPinId, let gid = groupId, var pin = pins[id] else { movingPinId = nil; return }
+        movingPinId = nil
+        pin.lat = coordinate.latitude; pin.lng = coordinate.longitude
+        await run { [self] in try await store.updatePin(pin, pinId: id, groupId: gid) }
+    }
+
+    func deletePin(id: String) async {
+        guard let gid = groupId else { return }
+        await run { [self] in try await store.deletePin(groupId: gid, pinId: id) }
+    }
+
+    func myStatus(for pinId: String) -> IntentStatus? { intents[Pin.ref(pinId)]?[myUid]?.status }
+
+    func setMyStatus(_ status: IntentStatus?, for pinId: String) async {
+        guard let gid = groupId else { return }
+        await run { [self] in try await store.setIntent(groupId: gid, ref: Pin.ref(pinId), status: status, etaAt: nil) }
+    }
+
+    /// Everyone with a status on this pin, going/here first.
+    func people(for pinId: String) -> [(uid: String, name: String, status: IntentStatus)] {
+        let order: [IntentStatus: Int] = [.here: 0, .going: 1, .maybe: 2]
+        return (intents[Pin.ref(pinId)] ?? [:])
+            .map { (uid: $0.key, name: profiles[$0.key]?.displayName ?? "…", status: $0.value.status) }
+            .sorted { (order[$0.status]!, $0.name) < (order[$1.status]!, $1.name) }
+    }
+
+    func canDelete(_ pin: Pin) -> Bool {
+        if pin.createdBy == myUid { return true }
+        if case .inCrew(let crew) = phase { return crew.meta.createdBy == myUid }
+        return false
+    }
+
+    /// If a pin I was "here" at is moved away from me, I'm no longer here.
+    private func reconcileMovedPins(old: [String: Pin], new: [String: Pin]) {
+        guard let gid = groupId else { return }
+        for (id, pin) in new {
+            guard let before = old[id], myStatus(for: id) == .here,
+                  Navigation.distance(from: before.coordinate, to: pin.coordinate) > 5 else { continue }
+            let stillThere = myLocation.map { Navigation.distance(from: $0.coordinate, to: pin.coordinate) <= Arrival.radiusMeters } ?? false
+            if !stillThere { Task { [store] in try? await store.setIntent(groupId: gid, ref: Pin.ref(id), status: .going, etaAt: nil) } }
+        }
+    }
+
+    /// Flips "going" to "here" when a fix lands at the spot.
+    private func checkArrival(_ fix: CLLocation) {
+        guard let gid = groupId else { return }
+        let mine = intents.compactMapValues { $0[myUid] }
+        let arrived = Arrival.arrivedRefs(fix: fix.coordinate, accuracy: fix.horizontalAccuracy >= 0 ? fix.horizontalAccuracy : nil,
+                                          pins: pins, myIntents: mine)
+        for ref in arrived {
+            Task { [store] in try? await store.setIntent(groupId: gid, ref: ref, status: .here, etaAt: nil) }
+        }
+    }
+
+    // MARK: Publishing
+
+    func setSharing(_ state: SharingState) {
+        sharing = state
+        if state == .live { republishLastFix() }
+        if state == .paused {
+            send(LiveLocation(sharing: .paused, online: true, lastSeen: Self.nowMs()))   // no coordinates while paused
+        }
+    }
+
+    /// 60 s heartbeat while still, so "last seen" stays fresh (iOS sends no updates when stationary).
+    private func startHeartbeat() {
+        heartbeat?.cancel()
+        heartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                self?.republishLastFix()
+            }
+        }
+    }
+
+    private func republishLastFix() {
+        guard sharing == .live, let fix = lastFix else { return }
+        publish(fix, asHeartbeat: true)
+    }
+
+    /// Throttle: at most one write every 5 s while moving (schema starting value), every second while navigating.
+    private func publish(_ fix: CLLocation, asHeartbeat: Bool = false) {
+        if !asHeartbeat { lastFix = fix; myLocation = fix }
+        checkArrival(fix)
+        guard sharing == .live, groupId != nil else { return }
+        let t = Self.nowMs()
+        guard asHeartbeat || t - lastPublishMs >= (highRate ? 1_000 : 5_000) else { return }
+        lastPublishMs = t
+        send(LiveLocation(lat: fix.coordinate.latitude, lng: fix.coordinate.longitude,
+                          acc: fix.horizontalAccuracy >= 0 ? fix.horizontalAccuracy : nil,
+                          heading: fix.course >= 0 ? fix.course : nil,
+                          speed: fix.speed >= 0 ? fix.speed : nil,
+                          fixTs: asHeartbeat ? t : Int64(fix.timestamp.timeIntervalSince1970 * 1000),
+                          sharing: .live, online: true, lastSeen: t, foreground: isForeground, navTo: navTargetUid))
+    }
+
+    private func send(_ loc: LiveLocation) {
+        guard let gid = groupId else { return }
+        Task { [store] in
+            do { try await store.publish(loc, groupId: gid) }
+            catch {
+                NSLog("[Festy] publish failed: %@", Self.describe(error))
+                self.status = "Couldn't share your location: " + error.localizedDescription
+            }
+        }
+    }
+
+    static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+}
