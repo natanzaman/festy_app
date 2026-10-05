@@ -84,6 +84,32 @@
   .snap-hint { background: none; border: 0; }
   .snap-hint div { position: relative; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #3ecf8e; background: rgba(62,207,142,.25); }
   .snap-hint em { position: absolute; left: 22px; top: 2px; white-space: nowrap; font: 600 10px/1 sans-serif; color: #fff; padding: 2px 4px; background: rgba(0,0,0,.75); border-radius: 3px; }
+  /* 8c: kinds, POIs, export */
+  .kind-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin: 8px 0; cursor: pointer; }
+  .kind-card.sel { border-color: var(--accent); background: rgba(123,97,255,.1); }
+  .k-head { display: flex; gap: 8px; align-items: center; }
+  .k-head .k-name { flex: 1; font-weight: 600; }
+  .k-icon { width: 40px; height: 40px; border-radius: 6px; background: #0e0f13; display: block; }
+  .k-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin-top: 8px; }
+  .k-grid label { display: block; color: var(--dim); font-size: 11px; }
+  .k-grid input, .k-grid select { width: 100%; margin-top: 2px; }
+  .k-grid input[type=color] { height: 28px; padding: 1px; }
+  .k-msg { font-size: 11px; }
+  td.tools { white-space: nowrap; text-align: right; }
+  td select { width: 100%; padding: 2px 4px; }
+  .poi-icon { background: none; border: 0; }
+  .poi-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.7); }
+  .poi-dot.ground { border-radius: 3px; }
+  .poi-dot.sel { outline: 3px solid #ffd400; }
+  .poi-dot.surveyed { border-color: #3ecf8e; }
+  #issues { list-style: none; margin: 8px 0; padding: 0; }
+  .issue { padding: 5px 8px; margin: 4px 0; border-radius: 6px; border: 1px solid var(--line); font-size: 12px; }
+  .issue.error { border-color: var(--red); background: rgba(255,93,93,.12); }
+  .issue.warning { border-color: var(--amber); background: rgba(242,169,59,.1); }
+  .issue.go { cursor: pointer; }
+  .issue code { color: var(--dim); }
+  .ok { color: var(--ok); }
+  .tabs button { padding: 9px 4px; }
   .studio-canvas-layer { position: absolute; left: 0; top: 0; }
 </style>
 </head>
@@ -114,6 +140,9 @@
     <nav class="tabs">
       <button data-tab="meta" class="on">Meta</button>
       <button data-tab="points">Control points</button>
+      <button data-tab="kinds">Kinds</button>
+      <button data-tab="pois">POIs</button>
+      <button data-tab="validate">Export</button>
     </nav>
 
     <div class="tab on" id="tab-meta">
@@ -157,6 +186,56 @@
         <tbody id="points-body"></tbody>
       </table>
       <p class="tip" id="points-empty">No points yet. Press Add point, click the image, then click the same spot on the ground.</p>
+    </div>
+    <div class="tab" id="tab-kinds">
+      <p class="tip">Each icon in the festival's legend becomes a <b>kind</b>. Drag a box around one legend icon; its crop is the app's pin icon and the pattern the POIs tab searches for. Then mark the legend itself so detection ignores it.</p>
+      <div class="row"><button id="crop-kind">Crop legend icon</button><button id="mark-legend">Mark legend area</button><button id="clear-legend" class="small">Clear legend</button></div>
+      <div id="kinds-status" class="dim" style="margin-top:6px"></div>
+      <p class="tip" id="kinds-empty">No kinds yet. Press Crop legend icon and drag a box around one icon.</p>
+      <div id="kinds-list"></div>
+      <datalist id="sf-symbols"></datalist>
+    </div>
+
+    <div class="tab" id="tab-pois">
+      <p class="tip">Auto-detect finds repeated icons on the map. Click a hollow box to accept it, or Accept all. Stages and named spots are added by hand.</p>
+      <h3>Kind</h3>
+      <select id="poi-kind"></select>
+      <p class="tip hidden" id="poi-kind-empty">Make a kind on the Kinds tab first.</p>
+      <h3>Detect</h3>
+      <div class="row"><button id="detect-run">Detect this kind</button><button id="detect-all">Detect all</button><button id="accept-all" class="small">Accept all</button><button id="clear-cands" class="small">Clear</button></div>
+      <div class="row" style="margin-top:6px"><span class="dim">Threshold</span><input id="threshold" type="range" min="0.6" max="0.99" step="0.01" style="flex:1"><b id="threshold-val">0.80</b></div>
+      <div class="credit"><span id="detect-count"></span></div>
+      <div id="detect-status" class="dim"></div>
+      <div class="row" style="margin-top:6px"><span class="dim" id="detect-image-info"></span><button id="detect-image-btn" class="small" type="button">Detection image…</button><button id="detect-image-clear" class="small hidden" type="button">×</button></div>
+      <input id="detect-file" type="file" accept="image/png,image/jpeg,image/webp" class="hidden">
+      <h3>Add by hand</h3>
+      <div class="row"><input id="poi-name" type="text" placeholder="Name (optional), e.g. Main Stage"><button id="add-poi">Add POI</button></div>
+      <div id="poi-status" class="dim" style="margin-top:6px"></div>
+      <h3>POIs <span id="poi-count" class="dim"></span></h3>
+      <select id="poi-filter"></select>
+      <table style="margin-top:6px">
+        <thead><tr><th>Name</th><th>Kind</th><th></th></tr></thead>
+        <tbody id="pois-body"></tbody>
+      </table>
+      <p class="tip" id="pois-empty">No POIs yet.</p>
+      <p class="tip">✂ gives one POI its own icon (a drag box). ⌖× clears a surveyed position. To survey a POI, right-click its dot on the ground map and drag it to the true spot.</p>
+    </div>
+
+    <div class="tab" id="tab-validate">
+      <div class="row"><button id="validate-run">Validate</button><span id="validate-counts" class="dim"></span></div>
+      <p class="tip" id="export-summary" style="margin-top:8px"></p>
+      <p id="issues-clean" class="ok hidden"></p>
+      <ul id="issues"></ul>
+      <h3>Overlay</h3>
+      <div class="row"><span class="dim">Opacity in the app</span><input id="overlay-opacity" type="range" min="0.3" max="1" step="0.05" style="flex:1"><b id="overlay-opacity-val">0.90</b></div>
+      <h3>Export</h3>
+      <div class="row"><button id="export-dir">Export to folder…</button><button id="export-zip">Download zip</button></div>
+      <p class="tip" style="margin-top:6px">Choose the repo's <code>Festivals</code> folder; Studio makes <code>Festivals/&lt;id&gt;/</code> inside it. Chrome only; the zip works anywhere.</p>
+      <div id="export-status" class="dim"></div>
+      <h3>Open a bundle</h3>
+      <div class="row"><button id="open-bundle">Open bundle folder…</button></div>
+      <input id="open-bundle-input" type="file" webkitdirectory multiple class="hidden">
+      <p class="tip" style="margin-top:6px">Pick a folder such as <code>Festivals/demo-fest</code> to edit it. The next export is its version plus one.</p>
     </div>
   </aside>
 </main>

@@ -1,12 +1,16 @@
 // Festival Studio, step 8b: the placement UI (Meta and Control points tabs).
 // Two Leaflet panes (the festival image in L.CRS.Simple, the real ground), control points, model fit with leave-one-out
-// error, a live mesh preview, and the street check. Kinds, POIs and export arrive in 8c.
+// error, a live mesh preview, and the street check. Step 8c adds the Kinds, POIs and Validate tabs (kinds.js, pois.js,
+// export.js), which talk to this file through the `ctx` object near the bottom.
 
 import { fit, pixel, corners, MIN_POINTS, GeoreferenceError } from './georef.js';
 import { slugify, zonedToMs, msToZoned, isValidTimeZone, parseLatLng } from './meta.js';
 import {
   StreetsService, nearestIntersection, intersectionLabel, boundsOf, SNAP_RADIUS_PX,
 } from './streets.js';
+import { initKinds } from './kinds.js';
+import { initPois } from './pois.js';
+import { initExport } from './export.js';
 
 const $ = (id) => document.getElementById(id);
 const L = globalThis.L;
@@ -19,6 +23,11 @@ if (!L) {
 const { MeshImageLayer, StreetLinesLayer } = await import('./mesh-layer.js');
 
 // MARK: Constants and small helpers
+
+/** A tiny event bus for the tab modules: 'structure' (a whole new session), 'image', 'kinds', 'pois', 'fit', 'mode', 'detectImage'. */
+const handlers = {};
+const on = (name, fn) => { (handlers[name] ??= []).push(fn); };
+const emit = (name, ...args) => { for (const fn of handlers[name] ?? []) fn(...args); };
 
 const STORAGE_KEY = 'festy-studio-v1';
 const MODELS = ['similarity', 'affine', 'piecewise'];
@@ -52,8 +61,17 @@ const blankState = () => ({
   points: [],            // { id, px, py, lat, lng, note, snapped }, in file order
   model: 'affine',
   nextId: 1,
-  ui: { snap: true, showOverlay: true, opacity: 0.6, streetCheck: false },
+  ui: { snap: true, showOverlay: true, opacity: 0.6, streetCheck: false, threshold: 0.8 },
+  overlayOpacity: 0.9,   // the bundle's defaultOpacity (the preview slider above is only for Studio)
+  kinds: [],             // { id, name, idAuto, symbol, tint, priority, arrivalRadius, crop: {x,y,w,h}|null, hasIcon }
+  legendRect: null,      // detection ignores matches inside it
+  pois: [],              // { id, kind, name, px, py, lat, lng, note, iconCrop }
+  detectImage: null,     // { name, width, height }: pixels live in memory only
+  sets: [],
 });
+
+const finite = (v) => typeof v === 'number' && Number.isFinite(v);
+const cleanRect = (r) => (r && [r.x, r.y, r.w, r.h].every(finite) && r.w > 0 && r.h > 0 ? { x: r.x, y: r.y, w: r.w, h: r.h } : null);
 
 function sanitize(s) {
   const base = blankState();
@@ -65,12 +83,27 @@ function sanitize(s) {
     model: MODELS.includes(s.model) ? s.model : base.model,
     nextId: Number.isInteger(s.nextId) ? s.nextId : 1,
     ui: { ...base.ui, ...(s.ui ?? {}) },
+    overlayOpacity: finite(s.overlayOpacity) && s.overlayOpacity >= 0 && s.overlayOpacity <= 1 ? s.overlayOpacity : base.overlayOpacity,
+    kinds: (Array.isArray(s.kinds) ? s.kinds : []).filter((k) => /^[A-Za-z0-9_-]{1,35}$/.test(k?.id)).map((k) => ({
+      id: k.id, name: String(k.name ?? k.id), idAuto: !!k.idAuto, symbol: String(k.symbol ?? ''),
+      tint: /^#[0-9A-Fa-f]{6}$/.test(k.tint) ? k.tint.toUpperCase() : '#7B61FF',
+      priority: ['required', 'high', 'low'].includes(k.priority) ? k.priority : 'low',
+      arrivalRadius: finite(k.arrivalRadius) && k.arrivalRadius > 0 ? k.arrivalRadius : 25, crop: cleanRect(k.crop), hasIcon: !!k.hasIcon,
+    })),
+    legendRect: cleanRect(s.legendRect),
+    pois: (Array.isArray(s.pois) ? s.pois : []).filter((p) => /^[A-Za-z0-9_-]{1,40}$/.test(p?.id) && typeof p.kind === 'string' && (finite(p.px) && finite(p.py) || finite(p.lat) && finite(p.lng)))
+      .map((p) => ({ id: p.id, kind: p.kind, name: String(p.name ?? p.id), px: finite(p.px) ? p.px : null, py: finite(p.py) ? p.py : null,
+        lat: finite(p.lat) ? p.lat : null, lng: finite(p.lng) ? p.lng : null, note: String(p.note ?? ''), iconCrop: cleanRect(p.iconCrop), hasIcon: !!p.hasIcon })),
+    detectImage: null,
+    sets: Array.isArray(s.sets) ? s.sets : [],
   };
   if (!isValidTimeZone(out.meta.timeZone)) out.meta.timeZone = base.meta.timeZone;
   return out;
 }
 
 let state = blankState();
+/** Icon pictures that came from an opened bundle (and so have no crop), by kind id and POI id. In memory only. */
+const assets = { kindIcons: new Map(), poiIcons: new Map() };
 let persistedImage = null;   // data URL of the image, kept only when small
 
 try {
@@ -139,6 +172,8 @@ groundMap.setView([37.7694, -122.4862], 16);   // Golden Gate Park, where the de
 // MARK: Image
 
 let imageEl = null, imageUrl = null;
+let imageBlob = null;    // the file the picture came from (kept for export), when known
+let detectEl = null;     // optional second picture, same size, used only for icon detection
 let imageOverlay = null, imageFrame = null, mesh = null;
 
 const imageBounds = () => (state.image ? L.latLngBounds([-state.image.height, 0], [0, state.image.width]) : null);
@@ -159,6 +194,7 @@ async function loadImageFile(file) {
   img.src = url;
   try { await img.decode(); } catch { URL.revokeObjectURL(url); setAddStatus('Could not read that image.', true); return; }
   const previous = state.image;
+  imageBlob = file;
   persistedImage = file.size <= MAX_PERSISTED_IMAGE_BYTES ? await readAsDataURL(file).catch(() => null) : null;
   state.image = { name: file.name, width: img.naturalWidth, height: img.naturalHeight };
   useImage(img, url);
@@ -167,6 +203,7 @@ async function loadImageFile(file) {
   setAddStatus(sizeChanged ? `This image is ${state.image.width}×${state.image.height} but the points were placed on ${previous.width}×${previous.height}. They are in pixels, so check them.` : '', sizeChanged);
   renderMeta();
   commit();
+  emit('image');
 }
 
 /** Puts a decoded image on the image pane and (re)builds the ground-pane layer that warps it. */
@@ -310,6 +347,7 @@ function recompute() {
   updateTableValues();
   updateOverlay();
   updateStreetCheck();
+  emit('fit');
 }
 
 let recomputeTimer = null;
@@ -417,7 +455,17 @@ function updateStreetCheck() {
 
 const markers = new Map();   // id -> { img, grd, sig }
 let selectedId = null;
-let adding = false;
+let adding = false;        // true only in the 'add-cp' mode
+/** One interaction mode at a time: null | 'add-cp' | 'crop-kind' | 'legend' | 'add-poi' | 'poi-icon'. Toggles when repeated. */
+let mode = null;
+function setMode(next) {
+  const target = next === mode ? null : next;
+  mode = target;
+  adding = mode === 'add-cp';
+  if (!adding) setPending(null);
+  renderAddMode();
+  emit('mode', mode);
+}
 let pending = null;          // { px, py }: image clicked, waiting for the ground click
 let pendingMarker = null;
 
@@ -530,17 +578,15 @@ function setPending(p) {
 }
 
 $('add-mode').addEventListener('click', () => {
-  adding = !adding;
-  if (!adding) setPending(null);
-  if (adding && !state.image) { adding = false; setAddStatus('Load a map image first.', true); return; }
+  if (mode !== 'add-cp' && !state.image) { setAddStatus('Load a map image first.', true); return; }
   setAddStatus('');
-  renderAddMode();
+  setMode('add-cp');
 });
 
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (pending) setPending(null);
-  else if (adding) { adding = false; renderAddMode(); }
+  else if (mode) setMode(mode);   // toggling the current mode switches it off
 });
 
 imageMap.on('click', (e) => {
@@ -690,16 +736,18 @@ $('new-session').addEventListener('click', () => {
 function resetSession() {
   state = blankState();
   persistedImage = null;
-  imageEl = null;
+  imageEl = null; imageBlob = null; detectEl = null;
+  assets.kindIcons.clear(); assets.poiIcons.clear();
   imageOverlay?.remove(); imageOverlay = null;
   mesh?.remove(); mesh = null;
   selectedId = null;
-  adding = false;
+  mode = null; adding = false;
   setPending(null);
   try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
   drawImageFrame();
   renderAll();
   recompute();
+  emit('structure');
   setSaveStatus('');
 }
 
@@ -711,6 +759,7 @@ function commit() {
   renderTable();
   recompute();
   scheduleSave();
+  emit('points');
 }
 
 function renderAll() {
@@ -731,7 +780,63 @@ async function restoreImage() {
   try { await img.decode(); } catch { return; }
   if (img.naturalWidth !== state.image.width || img.naturalHeight !== state.image.height) return;
   useImage(img, persistedImage);
+  imageBlob = await (await fetch(persistedImage)).blob().catch(() => null);
 }
+
+// MARK: Detection image (optional, same size as the map; icons are detected and cropped from it)
+
+async function loadDetectImage(file) {
+  if (!state.image) throw new Error('Load the map image first.');
+  if (!file || !/^image\//.test(file.type)) throw new Error('That is not an image file.');
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.src = url;
+  try { await img.decode(); } catch { URL.revokeObjectURL(url); throw new Error('Could not read that image.'); }
+  if (img.naturalWidth !== state.image.width || img.naturalHeight !== state.image.height) {
+    URL.revokeObjectURL(url);
+    throw new Error(`The detection image is ${img.naturalWidth}×${img.naturalHeight} but the map is ${state.image.width}×${state.image.height}. They must match.`);
+  }
+  detectEl = img;
+  state.detectImage = { name: file.name, width: img.naturalWidth, height: img.naturalHeight };
+  emit('detectImage');
+}
+
+function clearDetectImage() { detectEl = null; state.detectImage = null; emit('detectImage'); }
+
+// MARK: Opening a bundle (the parsed result comes from export.js)
+
+/** Replaces the whole session with an opened bundle: `partial` is `stateFromManifest`'s result, `blob` the map image file. */
+async function openLoaded(partial, blob, { kindIcons = new Map(), poiIcons = new Map() } = {}) {
+  resetSession();
+  state = sanitize(partial);
+  state.image = partial.image;
+  for (const [k, v] of kindIcons) assets.kindIcons.set(k, v);
+  for (const [k, v] of poiIcons) assets.poiIcons.set(k, v);
+  await loadImageFile(new File([blob], partial.image.name, { type: blob.type || 'image/png' }));
+  renderAll();
+  recompute();
+  if (state.points.length > 0) groundMap.fitBounds(L.latLngBounds(state.points.map((p) => [p.lat, p.lng])), { animate: false, maxZoom: 18, padding: [40, 40] });
+  emit('structure');
+  scheduleSave();
+}
+
+// MARK: Context for the tab modules
+
+function selectTab(name) { document.querySelector(`.tabs button[data-tab="${name}"]`)?.click(); }
+
+const ctx = {
+  L, $, escapeHtml, imageMap, groundMap, toPx, toLatLng, on, emit, setMode, scheduleSave, commit, assets,
+  get state() { return state; },
+  get mode() { return mode; },
+  getImage: () => (imageEl && state.image ? { el: imageEl, blob: imageBlob, name: state.image.name } : null),
+  getDetectSource: () => detectEl ?? imageEl,
+  getFit: () => currentFit,
+  selectTab, loadDetectImage, clearDetectImage, openLoaded, flyToPoint, renderMeta,
+};
+const kindsTab = initKinds(ctx);
+const poisTab = initPois(ctx);
+ctx.poisTab = poisTab;
+const exportTab = initExport(ctx);
 
 async function start() {
   renderAll();
@@ -744,6 +849,7 @@ async function start() {
   }
   applyStreetToggles();
   recompute();
+  emit('structure');
 }
 
 await start();
@@ -755,6 +861,6 @@ globalThis.festyStudio = {
   get state() { return state; },
   get analysis() { return analysis; },
   get mesh() { return mesh; },
-  streets, imageMap, groundMap, groundPosition, addPoint, deletePoint, loadImageFile, recompute, resetSession, save,
+  ctx, kindsTab, poisTab, exportTab, streets, imageMap, groundMap, groundPosition, addPoint, deletePoint, loadImageFile, recompute, resetSession, save,
   get markers() { return markers; },
 };
