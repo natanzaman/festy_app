@@ -77,6 +77,29 @@ test('a new crew can be created in one multi-path update', async () => {
   }));
 });
 
+test('a crew can be linked to a festival, but only by a safe id', async () => {
+  const exp = Date.now() + 24 * hour;
+  const crew = (gid, code, eventId) => ({
+    [`groups/${gid}/meta`]: { name: 'Fest', createdBy: 'dave', createdAt: serverTimestamp(), joinCode: code, expiresAt: exp, ...(eventId === undefined ? {} : { eventId }) },
+    [`groups/${gid}/members/dave`]: { role: 'owner', joinedAt: serverTimestamp() },
+    [`joinCodes/${code}`]: { groupId: gid, expiresAt: exp },
+    [`userGroups/dave/${gid}`]: true,
+  });
+  await assertSucceeds(update(ref(as('dave')), crew('fest1', 'ABCDEF', 'demo-fest')));
+  await assertFails(update(ref(as('dave')), crew('fest2', 'ABCDEG', 'bad.id')));
+  await assertFails(update(ref(as('dave')), crew('fest3', 'ABCDEH', 'a/b')));
+  await assertFails(update(ref(as('dave')), crew('fest4', 'ABCDEJ', 'x'.repeat(41))));
+  await assertFails(update(ref(as('dave')), crew('fest5', 'ABCDEK', '')));
+  await assertSucceeds(update(ref(as('dave')), crew('fest6', 'ABCDEL')));        // no festival is still fine
+});
+
+test('members can mark a festival venue going, by its poi: ref', async () => {
+  await assertSucceeds(join('bob', CODE));
+  await assertSucceeds(set(ref(as('bob'), `intents/${GID}/poi:demo-fest:main-stage/bob`), { status: 'going', updatedAt: serverTimestamp() }));
+  await assertFails(set(ref(as('carol'), `intents/${GID}/poi:demo-fest:main-stage/carol`), { status: 'going', updatedAt: serverTimestamp() })); // not a member
+  await assertFails(set(ref(as('bob'), `intents/${GID}/poi:demo-fest/bob`), { status: 'going', updatedAt: serverTimestamp() }));                 // a venue ref needs both ids
+});
+
 test('nobody can create a crew that names someone else as owner, or take ownership of an existing crew', async () => {
   const exp = Date.now() + hour;
   await assertFails(update(ref(as('dave')), {

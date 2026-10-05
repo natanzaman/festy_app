@@ -2,6 +2,8 @@
 
 As of Sep 30, 2026. Exported from the Festy schema doc in claude.ai; that doc is the source of truth.
 
+> **Sync this change to the claude.ai schema doc.** Updated 5 Oct 2026: festival venue data now ships as bundles, `meta.eventId` is validated, and a crew picks its festival when it is created (see "Festival data" below).
+
 ## Overview
 
 Festy v1 runs on one Firebase Realtime Database, with everything a crew shares stored under its `groupId`, so each phone subscribes to one crew and sees every friend move live.
@@ -35,7 +37,7 @@ Conventions: coordinates are WGS84 degrees; timestamps are milliseconds since ep
 ├── groupPlan/$gid/$itemId              shared crew schedule         phase 2
 ├── memberPlans/$gid/$uid/$itemId       each person's plans          phase 2
 ├── niTokens/$gid/$uid                  Nearby Interaction tokens    phase 4
-└── events/$eid                         festival data                phase 3
+└── events/$eid                         festival advert (bundle info) phase 3 (venues are in bundles)
     ├── meta                            dates, bounds, map
     ├── pois/$poiId                     stages, water, food
     ├── sets/$setId                     lineup set times
@@ -73,7 +75,7 @@ A crew is created by one owner and joined with a 6-character code; the rules let
 | createdBy | string | Owner's uid |
 | createdAt | number | Server timestamp |
 | joinCode | string | Current code |
-| eventId | string, optional | Links the crew to a festival (phase 3) |
+| eventId | string, optional | Links the crew to a festival bundle; letters, digits, `_`, `-`, 1 to 40 characters |
 | expiresAt | number | Festival end; cleanup deletes crew data after this |
 
 `groups/$gid/members/$uid`
@@ -176,16 +178,21 @@ The app merges both lists into one crew timeline. Picking a set from the lineup 
 
 ## Festival data (phase 3)
 
-Venue data is read-only for users and loaded once per festival; each phone tags its own fix with the zone it falls in, so friends see "near Main Stage" without extra work on every device.
+**Venue data ships as festival bundles, not as database nodes.** A bundle is a folder (`festival.json`, one map image, icon PNGs) that is copied into the app, or later downloaded; see section 4 of `plan.md` for the format. It holds the map image and how it is placed on the ground, the kinds of place (stages, water, toilets, medical, food, entrances), every venue with its position and icon, and optionally the set times. Adding a festival is a data drop, not a code change, and the app validates every bundle in `swift test`.
 
-| Node | Fields |
+The database keeps only what the crew shares about those venues:
+
+| Node | What it holds for festivals |
 | --- | --- |
-| `events/$eid/meta` | name, startsAt, endsAt, timeZone (IANA name), bounds (north, south, east, west), mapStyleURL (optional, for the custom overlay) |
-| `events/$eid/pois/$poiId` | name, kind (stage, water, food, toilets, medical, entrance, charging, camp), lat, lng, zoneId (optional) |
-| `events/$eid/zones/$zoneId` | name, kind, polygon as `[lng, lat]` pairs (GeoJSON order) |
-| `events/$eid/sets/$setId` | artist, poiId (the stage), startAt, endAt |
+| `groups/$gid/meta/eventId` | The id of the festival bundle the crew uses (letters, digits, `_` and `-`, 1 to 40 characters). Optional: a crew can have no festival, or pick one privately on its own phone. |
+| `intents/$gid/poi:$eventId:$poiId/$uid` | A member's going / maybe / here at a venue. Same shape as for a crew pin. |
+| `pins/$gid/$pinId/anchorRef` | A meetup anchored to a venue (`poi:$eventId:$poiId`) or to another pin. |
+| `groupPlan`, `memberPlans` `targetRef` | A plan at a venue, same ref format. |
+| `pins/$gid/$pinId/icon` | Either an SF Symbol name or `fest:$kindId` to wear a festival kind's icon (40 characters at most, so kind ids are limited to 35). |
 
-These nodes are written with admin tooling (console or Admin SDK), never by the app. Large zone polygons can ship as a bundled GeoJSON file instead, with the database holding only ids and names.
+A crew made for a festival expires two days after the festival ends. Venue positions, zones, and sets live in the bundle, never in the database.
+
+`events/$eid/meta` is kept for later remote delivery: it will only advertise `{name, startsAt, endsAt, timeZone, bundleVersion, bundleURL}` so a phone can fetch a newer bundle without an app update. The nodes `events/$eid/pois`, `zones` and `sets` from the earlier draft are no longer planned. They remain admin-written only.
 
 ## Offline and no-signal mode (phase 4)
 

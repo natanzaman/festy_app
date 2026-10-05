@@ -108,7 +108,7 @@ struct CrewMapView: View {
         VStack(spacing: 12) {
             CompassButton(controller: controller).frame(width: 44, height: 44)
             TrackingButton(controller: controller).frame(width: 44, height: 44)
-            if model.festivals.active != nil {
+            if model.festivals.active != nil || !model.festivals.catalog.isEmpty {
                 Button { showLayers = true } label: {
                     Image(systemName: "map.fill").font(.title3).padding(14)
                         .background(.regularMaterial, in: Circle()).shadow(radius: 2)

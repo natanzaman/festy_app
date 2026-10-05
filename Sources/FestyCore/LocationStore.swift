@@ -46,8 +46,8 @@ public protocol LocationStore: Sendable {
 
     /// The crew I already belong to (v1: one crew at a time), if any.
     func myCrew(uid: String) async -> CrewInfo?
-    /// Creates a crew with me as owner and a fresh join code.
-    func createCrew(name: String, uid: String, expiresAt: Int64) async throws -> CrewInfo
+    /// Creates a crew with me as owner and a fresh join code. `eventId` links it to a festival bundle (nil: no festival).
+    func createCrew(name: String, uid: String, expiresAt: Int64, eventId: String?) async throws -> CrewInfo
     /// Joins the crew that owns `code`.
     func joinCrew(code: String, uid: String) async throws -> CrewInfo
     /// Leaves the crew and removes my live entry.
@@ -93,4 +93,11 @@ public protocol LocationStore: Sendable {
     func publish(_ location: LiveLocation, groupId: String) async throws
     /// Streams every crew member's latest fix, keyed by uid.
     func crewLocations(groupId: String) -> AsyncStream<[String: LiveLocation]>
+}
+
+public extension LocationStore {
+    /// A crew with no festival.
+    func createCrew(name: String, uid: String, expiresAt: Int64) async throws -> CrewInfo {
+        try await createCrew(name: name, uid: uid, expiresAt: expiresAt, eventId: nil)
+    }
 }

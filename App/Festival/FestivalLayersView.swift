@@ -13,6 +13,7 @@ struct FestivalLayersView: View {
     var body: some View {
         NavigationStack {
             Form {
+                festivalChoice
                 if let loaded = store.active {
                     Section {
                         VStack(alignment: .leading, spacing: 2) {
@@ -41,6 +42,23 @@ struct FestivalLayersView: View {
             .navigationTitle("Festival map")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    /// Which festival map this crew uses. A crew made for a festival keeps it; an older crew can pick one on this phone.
+    @ViewBuilder private var festivalChoice: some View {
+        Section("Festival map") {
+            if model.festivalSetByCrew {
+                Label(store.active?.festival.manifest.name ?? "Festival", systemImage: "checkmark.circle")
+                Text("Chosen when the crew was made.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Picker("Festival", selection: Binding(get: { store.active?.festival.id ?? "" },
+                                                      set: { id in Task { await model.chooseFestival(id.isEmpty ? nil : id) } })) {
+                    Text("No festival").tag("")
+                    ForEach(store.catalog) { Text($0.name).tag($0.id) }
+                }
+                Text("Only changes the map on this phone.").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 

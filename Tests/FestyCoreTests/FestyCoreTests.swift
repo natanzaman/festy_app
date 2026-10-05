@@ -510,3 +510,13 @@ final class VenueArrivalTests: XCTestCase {
         XCTAssertLessThanOrEqual(("fest:" + String(repeating: "k", count: 35)).count, 40)
     }
 }
+
+final class CrewFestivalTests: XCTestCase {
+    func testMockCrewKeepsItsFestival() async throws {
+        let store = MockLocationStore()
+        let withFest = try await store.createCrew(name: "A", uid: "u", expiresAt: 1, eventId: "demo-fest")
+        XCTAssertEqual(withFest.meta.eventId, "demo-fest")
+        let without = try await store.createCrew(name: "B", uid: "u", expiresAt: 1)       // the convenience overload
+        XCTAssertNil(without.meta.eventId)
+    }
+}

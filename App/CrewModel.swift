@@ -181,12 +181,18 @@ final class CrewModel {
         return digits.count == 10 ? "+1" + digits : "+" + digits
     }
 
-    func createCrew(name: String) async {
+    /// Creates a crew, optionally for a festival. A festival crew lasts until two days after the festival ends.
+    func createCrew(name: String, festival: FestivalSummary? = nil) async {
         await run { [self] in
-            let expires = Self.nowMs() + FestyConfig.crewTTLms
-            enter(try await store.createCrew(name: name, uid: myUid, expiresAt: expires))
+            let expires = festival.map { $0.endsAt + Self.festivalGraceMs } ?? Self.nowMs() + FestyConfig.crewTTLms
+            let crew = try await store.createCrew(name: name, uid: myUid, expiresAt: expires, eventId: festival?.id)
+            // "No festival" is a choice too: without it the mock store would fall back to the demo festival.
+            if festival == nil { Self.setFestivalOverride(Self.noFestival, for: crew.groupId) }
+            enter(crew)
         }
     }
+
+    private static let festivalGraceMs: Int64 = 2 * 24 * 3600 * 1000
 
     func joinCrew(code: String) async {
         await run { [self] in enter(try await store.joinCrew(code: code, uid: myUid)) }
@@ -235,9 +241,7 @@ final class CrewModel {
     private func enter(_ crew: CrewInfo) {
         if let mock = store as? MockLocationStore { mock.startSimulation(groupId: crew.groupId) }
         phase = .inCrew(crew)
-        // Until crews pick their festival (Phase 7), the mock store shows the demo one.
-        let eventId = crew.meta.eventId ?? (store is MockLocationStore ? "demo-fest" : nil)
-        Task { await festivals.activate(eventId: eventId) }
+        Task { await festivals.activate(eventId: festivalId(for: crew)) }
         Task { await saveMyProfile() }
         Task { [store, sharing, isForeground] in try? await store.announcePresence(groupId: crew.groupId, sharing: sharing, foreground: isForeground) }
         finder.attach(store: store, groupId: crew.groupId, myUid: myUid)
@@ -267,6 +271,37 @@ final class CrewModel {
             Task { [store] in for await snapshot in store.memberPlans(groupId: crew.groupId) { self.memberPlans = snapshot } },
         ]
         republishLastFix()
+    }
+
+    // MARK: Festival choice
+
+    static let noFestival = "none"
+    private static func overrideKey(_ groupId: String) -> String { "festivalOverride.\(groupId)" }
+
+    static func festivalOverride(for groupId: String) -> String? { UserDefaults.standard.string(forKey: overrideKey(groupId)) }
+
+    static func setFestivalOverride(_ value: String?, for groupId: String) {
+        UserDefaults.standard.set(value, forKey: overrideKey(groupId))
+    }
+
+    /// The festival a crew uses: the one it was created for, else my own choice on this phone (for crews made before festivals
+    /// existed), else the demo festival on the mock store, else none.
+    func festivalId(for crew: CrewInfo) -> String? {
+        if let id = crew.meta.eventId { return id }
+        if let choice = Self.festivalOverride(for: crew.groupId) { return choice == Self.noFestival ? nil : choice }
+        return store is MockLocationStore ? "demo-fest" : nil
+    }
+
+    /// Picks the festival map for a crew that was created without one (or nil for none).
+    func chooseFestival(_ id: String?) async {
+        guard case .inCrew(let crew) = phase, crew.meta.eventId == nil else { return }
+        Self.setFestivalOverride(id ?? Self.noFestival, for: crew.groupId)
+        await festivals.activate(eventId: id)
+    }
+
+    /// True when the crew itself named its festival, so my own choice doesn't apply.
+    var festivalSetByCrew: Bool {
+        if case .inCrew(let crew) = phase { crew.meta.eventId != nil } else { false }
     }
 
     private func saveMyProfile() async {

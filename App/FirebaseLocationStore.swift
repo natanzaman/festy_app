@@ -95,7 +95,7 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
         return nil
     }
 
-    func createCrew(name: String, uid: String, expiresAt: Int64) async throws -> CrewInfo {
+    func createCrew(name: String, uid: String, expiresAt: Int64, eventId: String?) async throws -> CrewInfo {
         let root = db.reference()
         guard let gid = root.child("groups").childByAutoId().key else { throw CrewError.notSignedIn }
 
@@ -106,8 +106,10 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
         }
 
         let now = ServerValue.timestamp()
+        var metaFields: [String: Any] = ["name": name, "createdBy": uid, "createdAt": now, "joinCode": code, "expiresAt": expiresAt]
+        if let eventId { metaFields["eventId"] = eventId }          // written only when the crew picked a festival
         try await root.updateChildValues([
-            "groups/\(gid)/meta": ["name": name, "createdBy": uid, "createdAt": now, "joinCode": code, "expiresAt": expiresAt],
+            "groups/\(gid)/meta": metaFields,
             "groups/\(gid)/members/\(uid)": ["role": "owner", "joinedAt": now],
             "joinCodes/\(code)": ["groupId": gid, "expiresAt": expiresAt],
             "userGroups/\(uid)/\(gid)": true,

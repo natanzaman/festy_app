@@ -175,10 +175,10 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
         lock.withLock { crewsById.first(where: { $0.value.members.contains(uid) }).map { CrewInfo(groupId: $0.key, meta: $0.value.meta) } }
     }
 
-    public func createCrew(name: String, uid: String, expiresAt: Int64) async throws -> CrewInfo {
+    public func createCrew(name: String, uid: String, expiresAt: Int64, eventId: String?) async throws -> CrewInfo {
         let code = JoinCodeGenerator.generate()
         let gid = UUID().uuidString
-        let meta = GroupMeta(name: name, createdBy: uid, createdAt: now(), joinCode: code, expiresAt: expiresAt)
+        let meta = GroupMeta(name: name, createdBy: uid, createdAt: now(), joinCode: code, eventId: eventId, expiresAt: expiresAt)
         lock.withLock { crewsById[gid] = (meta, [uid]) }
         return CrewInfo(groupId: gid, meta: meta)
     }

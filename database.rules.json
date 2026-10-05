@@ -47,7 +47,7 @@
           "createdBy": { ".validate": "newData.isString()" },
           "createdAt": { ".validate": "newData.isNumber()" },
           "joinCode": { ".validate": "newData.isString() && newData.val().matches(/^[A-HJ-NP-Z2-9]{6}$/)" },
-          "eventId": { ".validate": "newData.isString()" },
+          "eventId": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,40}$/)" },
           "expiresAt": { ".validate": "newData.isNumber()" },
           "$other": { ".validate": false }
         },
