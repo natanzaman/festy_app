@@ -27,6 +27,7 @@
   main { flex: 1; display: grid; grid-template-columns: 1fr 1fr 380px; min-height: 0; }
   .pane { position: relative; min-width: 0; border-right: 1px solid var(--line); }
   .pane > .map { position: absolute; inset: 0; background: #0e0f13; }
+  .leaflet-image-layer { -webkit-user-drag: none; user-select: none; }
   .pane-title { position: absolute; z-index: 1000; left: 50px; top: 10px; padding: 2px 8px; background: rgba(20,22,28,.85); border-radius: 5px; font-weight: 600; pointer-events: none; }
   #image-empty { position: absolute; z-index: 900; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 30px; color: var(--dim); pointer-events: none; }
   #image-empty.hidden, .hidden { display: none !important; }

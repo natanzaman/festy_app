@@ -94,7 +94,7 @@ export function imageDataOf(source, rect) {
  */
 export function startRectDraw(ctx, { style, onDone, onCancel = () => {} }) {
   const { L, imageMap } = ctx;
-  let start = null, box = null, active = true;
+  let start = null, last = null, box = null, active = true;
   imageMap.dragging.disable();
   imageMap.getContainer().style.cursor = 'crosshair';
   const finish = () => {
@@ -102,17 +102,28 @@ export function startRectDraw(ctx, { style, onDone, onCancel = () => {} }) {
     active = false;
     box?.remove(); box = null;
     imageMap.off('mousedown', down); imageMap.off('mousemove', move); imageMap.off('mouseup', up);
+    document.removeEventListener('mouseup', outside);
     imageMap.dragging.enable();
     imageMap.getContainer().style.cursor = '';
   };
-  const down = (e) => { start = e.latlng; box = L.rectangle([start, start], style).addTo(imageMap); };
-  const move = (e) => { box?.setBounds([start, e.latlng]); };
-  const up = (e) => {
+  // preventDefault stops the browser starting a native image drag (Leaflet only does this while map dragging is on),
+  // which would swallow every mousemove and make the box impossible to drag.
+  const down = (e) => {
+    if (e.originalEvent.button !== 0) return;
+    L.DomEvent.preventDefault(e.originalEvent);
+    start = last = e.latlng; box = L.rectangle([start, start], { ...style, interactive: false }).addTo(imageMap);
+  };
+  const move = (e) => { last = e.latlng; box?.setBounds([start, e.latlng]); };
+  const complete = (end) => {
     if (!box) return;
-    const rect = normalizeRect(ctx.toPx(start), ctx.toPx(e.latlng), ctx.state.image);
+    const rect = normalizeRect(ctx.toPx(start), ctx.toPx(end), ctx.state.image);
     finish();
     if (rect.w >= 4 && rect.h >= 4) onDone(rect); else onCancel();
   };
+  const up = (e) => complete(e.latlng);
+  // Released outside the pane: finish at the last point seen inside it, rather than leaving the box stuck.
+  const outside = (e) => { if (box && !imageMap.getContainer().contains(e.target)) complete(last); };
+  document.addEventListener('mouseup', outside);
   imageMap.on('mousedown', down); imageMap.on('mousemove', move); imageMap.on('mouseup', up);
   return () => { const was = active; finish(); if (was) onCancel(); };
 }
