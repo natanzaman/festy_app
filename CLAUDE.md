@@ -12,6 +12,7 @@ Crew-finder iOS app (SwiftUI, iOS 17+): live friend locations, pins, going/maybe
 
 ## Commands
 - Core tests: `swift test`
+- Regenerate the demo festivals (deterministic): `swift tools/make-demo-festival.swift`. `swift test` validates every folder in `Festivals/`.
 - Regenerate the project: `xcodegen generate` (after any `project.yml` change, or after adding files under `App/` or `Festivals/`; `brew install xcodegen` if missing)
 - Build for simulator (get device names from `xcrun simctl list devices available`):
   `xcodebuild -project Festy.xcodeproj -scheme Festy -destination 'platform=iOS Simulator,name=iPhone 16' -derivedDataPath build/DerivedData build`

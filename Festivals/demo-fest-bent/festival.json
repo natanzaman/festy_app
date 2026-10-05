@@ -1,0 +1,295 @@
+{
+  "schemaVersion": 1,
+  "id": "demo-fest-bent",
+  "version": 1,
+  "name": "Demo Fest 2027 (bent map)",
+  "timeZone": "America/Los_Angeles",
+  "startsAt": 1817575200000,
+  "endsAt": 1817793000000,
+  "overlay": {
+    "image": "map.png",
+    "pixelWidth": 2400,
+    "pixelHeight": 1600,
+    "model": "piecewise",
+    "defaultOpacity": 0.9,
+    "controlPoints": [
+      {
+        "id": "cp1",
+        "px": 160.0,
+        "py": 140.0,
+        "lat": 37.77133542,
+        "lng": -122.48870025,
+        "note": "Kennedy Dr × Chain of Lakes Dr"
+      },
+      {
+        "id": "cp2",
+        "px": 880.0,
+        "py": 140.0,
+        "lat": 37.77099924,
+        "lng": -122.48669941,
+        "note": "Kennedy Dr × Stow Lake Dr"
+      },
+      {
+        "id": "cp3",
+        "px": 1600.0,
+        "py": 140.0,
+        "lat": 37.77066305,
+        "lng": -122.48469857,
+        "note": "Kennedy Dr × Metson Rd"
+      },
+      {
+        "id": "cp4",
+        "px": 2112.0,
+        "py": 140.0,
+        "lat": 37.77036422,
+        "lng": -122.48292005,
+        "note": "Kennedy Dr × Crossover Dr"
+      },
+      {
+        "id": "cp5",
+        "px": 160.0,
+        "py": 1440.0,
+        "lat": 37.76847971,
+        "lng": -122.48946813,
+        "note": "Middle Dr × Chain of Lakes Dr"
+      },
+      {
+        "id": "cp6",
+        "px": 880.0,
+        "py": 1440.0,
+        "lat": 37.76814353,
+        "lng": -122.4874673,
+        "note": "Middle Dr × Stow Lake Dr"
+      },
+      {
+        "id": "cp7",
+        "px": 1600.0,
+        "py": 1440.0,
+        "lat": 37.76780734,
+        "lng": -122.48546646,
+        "note": "Middle Dr × Metson Rd"
+      },
+      {
+        "id": "cp8",
+        "px": 2112.0,
+        "py": 1440.0,
+        "lat": 37.76750851,
+        "lng": -122.48368794,
+        "note": "Middle Dr × Crossover Dr"
+      }
+    ]
+  },
+  "kinds": [
+    {
+      "id": "stage",
+      "name": "Stages",
+      "icon": "icons/stage.png",
+      "symbol": "music.mic",
+      "tint": "#7B61FF",
+      "priority": "required",
+      "arrivalRadius": 75.0
+    },
+    {
+      "id": "water",
+      "name": "Water",
+      "icon": "icons/water.png",
+      "symbol": "drop.fill",
+      "tint": "#2D9CDB",
+      "priority": "low",
+      "arrivalRadius": 20.0
+    },
+    {
+      "id": "toilet",
+      "name": "Toilets",
+      "icon": "icons/toilet.png",
+      "symbol": "figure.dress.line.vertical.figure",
+      "tint": "#6B7280",
+      "priority": "low",
+      "arrivalRadius": 20.0
+    },
+    {
+      "id": "medical",
+      "name": "Medical",
+      "icon": "icons/medical.png",
+      "symbol": "cross.case.fill",
+      "tint": "#EB5757",
+      "priority": "high",
+      "arrivalRadius": 25.0
+    },
+    {
+      "id": "food",
+      "name": "Food",
+      "icon": "icons/food.png",
+      "symbol": "fork.knife",
+      "tint": "#F2994A",
+      "priority": "low",
+      "arrivalRadius": 20.0
+    },
+    {
+      "id": "entrance",
+      "name": "Entrances",
+      "icon": "icons/entrance.png",
+      "symbol": "door.left.hand.open",
+      "tint": "#27AE60",
+      "priority": "high",
+      "arrivalRadius": 30.0
+    }
+  ],
+  "pois": [
+    {
+      "id": "gate-east",
+      "kind": "entrance",
+      "name": "East Gate",
+      "px": 2052.0,
+      "py": 790.0
+    },
+    {
+      "id": "gate-west",
+      "kind": "entrance",
+      "name": "West Gate",
+      "px": 235.0,
+      "py": 790.0
+    },
+    {
+      "id": "food-1",
+      "kind": "food",
+      "name": "Taco Row",
+      "px": 900.0,
+      "py": 700.0
+    },
+    {
+      "id": "food-2",
+      "kind": "food",
+      "name": "Noodle Bar",
+      "px": 1450.0,
+      "py": 1180.0
+    },
+    {
+      "id": "food-3",
+      "kind": "food",
+      "name": "Pizza Corner",
+      "px": 620.0,
+      "py": 1000.0
+    },
+    {
+      "id": "food-4",
+      "kind": "food",
+      "name": "Smoke House",
+      "px": 1840.0,
+      "py": 850.0
+    },
+    {
+      "id": "food-5",
+      "kind": "food",
+      "name": "Sweet Stand",
+      "px": 1180.0,
+      "py": 380.0
+    },
+    {
+      "id": "medic-2",
+      "kind": "medical",
+      "name": "First Aid East",
+      "px": 1680.0,
+      "py": 1050.0
+    },
+    {
+      "id": "medic-hq",
+      "kind": "medical",
+      "name": "Medical HQ",
+      "px": 300.0,
+      "py": 410.0
+    },
+    {
+      "id": "main-stage",
+      "kind": "stage",
+      "name": "Lands End",
+      "px": 1210.0,
+      "py": 640.0
+    },
+    {
+      "id": "sutro",
+      "kind": "stage",
+      "name": "Sutro",
+      "px": 1728.0,
+      "py": 500.0
+    },
+    {
+      "id": "twin-peaks",
+      "kind": "stage",
+      "name": "Twin Peaks",
+      "px": 560.0,
+      "py": 520.0
+    },
+    {
+      "id": "toilet-1",
+      "kind": "toilet",
+      "name": "Toilets 1",
+      "px": 980.0,
+      "py": 900.0
+    },
+    {
+      "id": "toilet-2",
+      "kind": "toilet",
+      "name": "Toilets 2",
+      "px": 1500.0,
+      "py": 880.0
+    },
+    {
+      "id": "toilet-3",
+      "kind": "toilet",
+      "name": "Toilets 3",
+      "px": 300.0,
+      "py": 1250.0
+    },
+    {
+      "id": "toilet-4",
+      "kind": "toilet",
+      "name": "Toilets 4",
+      "px": 1984.0,
+      "py": 1050.0
+    },
+    {
+      "id": "water-1",
+      "kind": "water",
+      "name": "Water 1",
+      "px": 830.0,
+      "py": 1102.0
+    },
+    {
+      "id": "water-2",
+      "kind": "water",
+      "name": "Water 2",
+      "px": 420.0,
+      "py": 860.0
+    },
+    {
+      "id": "water-3",
+      "kind": "water",
+      "name": "Water 3",
+      "px": 1560.0,
+      "py": 300.0
+    },
+    {
+      "id": "water-4",
+      "kind": "water",
+      "name": "Water 4",
+      "px": 1960.0,
+      "py": 780.0
+    },
+    {
+      "id": "water-5",
+      "kind": "water",
+      "name": "Water 5",
+      "px": 1250.0,
+      "py": 1250.0
+    },
+    {
+      "id": "water-6",
+      "kind": "water",
+      "name": "Water 6",
+      "px": 700.0,
+      "py": 330.0
+    }
+  ],
+  "sets": []
+}

@@ -127,7 +127,7 @@ public struct Pin: Codable, Equatable, Sendable {
     public var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lng) }
 
     /// Key used by intents and plans to point at this pin: "pin:<id>".
-    public static func ref(_ pinId: String) -> String { "pin:\(pinId)" }
+    public static func ref(_ pinId: String) -> String { PlaceRef.pin(pinId).string }
 }
 
 public enum IntentStatus: String, Codable, Sendable { case going, maybe, here }

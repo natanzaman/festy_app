@@ -13,11 +13,11 @@ public struct TimelineEntry: Identifiable, Equatable, Sendable {
         if case .member(let uid) = owner { uid } else { item.createdBy }
     }
 
+    /// The place this plan points at, if any (a crew pin or a festival venue).
+    public var place: PlaceRef? { item.targetRef.flatMap(PlaceRef.init) }
+
     /// The pin this plan points at, if any ("pin:<id>" -> "<id>").
-    public var pinId: String? {
-        guard let ref = item.targetRef, ref.hasPrefix("pin:") else { return nil }
-        return String(ref.dropFirst(4))
-    }
+    public var pinId: String? { place?.pinId }
 }
 
 public enum PlanTimeline {
