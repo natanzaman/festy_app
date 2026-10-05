@@ -121,9 +121,7 @@ struct UserCardView: View {
                 .frame(width: 84, alignment: .trailing)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                if let pinId = entry.pinId, let pin = model.pins[pinId] {
-                    Label(pin.title, systemImage: pin.icon ?? "mappin").font(.caption).foregroundStyle(.secondary)
-                }
+                if let place = entry.place { PlaceLabel(model: model, ref: place) }
             }
             Spacer()
         }

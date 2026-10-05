@@ -264,14 +264,22 @@ struct FestyMapView: UIViewRepresentable {
         private func configure(_ v: HostedAnnotationView, for ann: PlaceAnnotation) {
             let p = ann.data
             switch p.style {
-            case .crewPin(let symbol, let meetup):
-                v.show(PinMarker(title: p.title, icon: symbol, meetup: meetup, attending: p.attending),
+            case .crewPin(let symbol, let meetup, let iconPath):
+                let image = iconPath.flatMap { last?.venueSource?.icon($0) }
+                v.show(PinMarker(title: p.title, icon: symbol, meetup: meetup, attending: p.attending, image: image),
                        anchor: p.anchor == .bottom ? .bottom : .center)
-            case .venue(let iconPath, let symbol, let tint, let showTitle, let meetupBadge):
+                v.accessibilityLabel = p.title
+            case .venue(let iconPath, let symbol, let tint, let showTitle, let meetups, let soonest):
                 let image = iconPath.flatMap { last?.venueSource?.icon($0) }
                 v.show(VenueMarker(icon: image, symbol: symbol, tint: Color(hex: tint ?? "#6B7280"), title: showTitle ? p.title : nil,
-                                   attending: p.attending, meetupBadge: meetupBadge),
+                                   attending: p.attending, meetups: meetups),
                        anchor: p.anchor == .bottom ? .bottom : .center)
+                var label = p.title
+                if meetups > 0 {
+                    label += ", \(meetups) meetup" + (meetups == 1 ? "" : "s")
+                    if let soonest { label += ", next at " + Date(timeIntervalSince1970: Double(soonest) / 1000).formatted(date: .omitted, time: .shortened) }
+                }
+                v.accessibilityLabel = label
             }
             v.collisionMode = .rectangle                  // crowded low-priority icons step aside when zoomed out
             v.displayPriority = MKFeatureDisplayPriority(rawValue: p.displayPriority)

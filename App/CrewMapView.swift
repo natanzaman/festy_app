@@ -12,8 +12,7 @@ struct CrewMapView: View {
     @State private var fittedFestivalKey: String?
     @State private var headingUp = false          // false: north is up; true: the map turns to the way you face
     @State private var draft: PinDraft?
-    @State private var selectedPin: SelectedPin?
-    @State private var selectedVenue: SelectedVenue?
+    @State private var selectedPlace: SelectedPlace?
     @State private var selectedMember: SelectedMember?
 
     var body: some View {
@@ -31,8 +30,7 @@ struct CrewMapView: View {
             }
             .sheet(isPresented: $showSchedule) { ScheduleView(model: model).presentationDetents([.medium, .large]) }
             .sheet(item: $draft) { NewPinView(model: model, draft: $0) }
-            .sheet(item: $selectedPin) { PinDetailView(model: model, pinId: $0.id) }
-            .sheet(item: $selectedVenue) { VenueSheet(model: model, ref: $0.id).presentationDetents([.medium]) }
+            .sheet(item: $selectedPlace) { PlaceDetailView(model: model, ref: $0.ref) }
             .sheet(item: $selectedMember) { member in
                 UserCardView(model: model, uid: member.id)
                     .presentationDetents([.height(UserCardView.summaryHeight), .large])
@@ -58,13 +56,7 @@ struct CrewMapView: View {
                 snapshot: snapshot(nowMs: nowMs),
                 controller: controller,
                 onSelectFriend: { selectedMember = SelectedMember(id: $0) },
-                onSelectPlace: { ref in
-                    switch PlaceRef(ref) {
-                    case .pin(let id)?: selectedPin = SelectedPin(id: id)
-                    case .poi?: selectedVenue = SelectedVenue(id: ref)
-                    case nil: break
-                    }
-                },
+                onSelectPlace: { ref in if let place = PlaceRef(ref) { selectedPlace = SelectedPlace(ref: place) } },
                 // Press and hold on the map to drop a pin right there (or to place a pin being moved).
                 onLongPress: { coordinate in
                     if model.movingPinId != nil { Task { await model.finishMove(at: coordinate) } }
@@ -87,13 +79,7 @@ struct CrewMapView: View {
                                       colorHex: profile?.avatarColor ?? "#888888", state: state,
                                       accuracy: state == .live ? loc.acc : nil)
         }
-        let crewPins = model.pins.sorted(by: { $0.key < $1.key }).map { id, pin in
-            MapSnapshot.Place(ref: Pin.ref(id), coord: Coordinate(pin.coordinate), title: pin.title,
-                              style: .crewPin(symbol: pin.icon ?? (pin.kind == .meetup ? "flag.fill" : "mappin"), meetup: pin.kind == .meetup),
-                              attending: model.people(for: id).filter { $0.status != .maybe }.count,
-                              displayPriority: MKFeatureDisplayPriority.required.rawValue, anchor: .bottom)
-        }
-        let places = crewPins + venuePlaces()
+        let places = mapPlaces()
         var route: [Coordinate]?
         if let me = model.myLocation, let target = model.navigation?.coordinate {
             route = [Coordinate(me.coordinate), Coordinate(target)]
@@ -174,8 +160,35 @@ struct CrewMapView: View {
 }
 
 extension CrewMapView {
-    /// The active festival's venues as map places, minus the kinds switched off. Shown with the Real map too: they are
-    /// places in their own right, not part of the picture.
+    /// Crew pins and festival venues as map places. A meetup anchored to a venue that is on the map is not drawn on its own:
+    /// the venue carries a flag badge instead (venues stay shown in Real map mode, so this doesn't depend on the picture).
+    fileprivate func mapPlaces() -> [MapSnapshot.Place] {
+        var venues = venuePlaces()
+        let visible = Set(venues.map(\.ref))
+        var anchored: [String: (count: Int, soonest: Int64?)] = [:]
+        var crew: [MapSnapshot.Place] = []
+        for (id, pin) in model.pins.sorted(by: { $0.key < $1.key }) {
+            if pin.kind == .meetup, let anchor = pin.anchorRef, visible.contains(anchor) {
+                let old = anchored[anchor]
+                let soonest = [old?.soonest, pin.meetAt].compactMap { $0 }.min()
+                anchored[anchor] = ((old?.count ?? 0) + 1, soonest)
+                continue
+            }
+            let iconPath = pin.festivalKindId.flatMap { model.festivals.active?.festival.kind($0)?.icon }
+            crew.append(MapSnapshot.Place(
+                ref: Pin.ref(id), coord: Coordinate(pin.coordinate), title: pin.title,
+                style: .crewPin(symbol: pin.symbolName, meetup: pin.kind == .meetup, iconPath: iconPath),
+                attending: model.people(for: .pin(id)).filter { $0.status != .maybe }.count,
+                displayPriority: MKFeatureDisplayPriority.required.rawValue, anchor: .bottom))
+        }
+        for i in venues.indices {
+            guard let m = anchored[venues[i].ref], case .venue(let path, let symbol, let tint, let showTitle, _, _) = venues[i].style else { continue }
+            venues[i].style = .venue(iconPath: path, symbol: symbol, tint: tint, showTitle: showTitle, meetups: m.count, soonest: m.soonest)
+        }
+        return crew + venues
+    }
+
+    /// The active festival's venues as map places, minus the kinds switched off.
     fileprivate func venuePlaces() -> [MapSnapshot.Place] {
         let store = model.festivals
         guard let festival = store.active?.festival else { return [] }
@@ -191,7 +204,7 @@ extension CrewMapView {
             return MapSnapshot.Place(
                 ref: ref, coord: Coordinate(venue.coordinate), title: venue.poi.name,
                 style: .venue(iconPath: venue.poi.icon ?? venue.kind.icon, symbol: venue.kind.symbol ?? "mappin",
-                              tint: venue.kind.tint, showTitle: venue.kind.priority == .required, meetupBadge: false),
+                              tint: venue.kind.tint, showTitle: venue.kind.priority == .required, meetups: 0, soonest: nil),
                 attending: attending, displayPriority: priority, anchor: .center)
         }
     }

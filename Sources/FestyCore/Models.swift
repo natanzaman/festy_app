@@ -126,6 +126,20 @@ public struct Pin: Codable, Equatable, Sendable {
 
     public var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lng) }
 
+    /// Pins can wear a festival's icon: `icon` is then "fest:<kindId>" (40 characters at most, which the database allows).
+    public static let festivalIconPrefix = "fest:"
+
+    public var festivalKindId: String? {
+        guard let icon, icon.hasPrefix(Self.festivalIconPrefix), icon.count > Self.festivalIconPrefix.count else { return nil }
+        return String(icon.dropFirst(Self.festivalIconPrefix.count))
+    }
+
+    /// The SF Symbol to draw: the chosen one, or a default. A festival icon is not a symbol, so it falls back to a plain pin.
+    public var symbolName: String {
+        if festivalKindId != nil { return "mappin" }
+        return icon ?? (kind == .meetup ? "flag.fill" : "mappin")
+    }
+
     /// Key used by intents and plans to point at this pin: "pin:<id>".
     public static func ref(_ pinId: String) -> String { PlaceRef.pin(pinId).string }
 }

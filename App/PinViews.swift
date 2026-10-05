@@ -5,28 +5,23 @@ import FestyCore
 /// A spot someone dropped that the crew can see and head to.
 struct PinMarker: View {
     let title: String
-    let icon: String
+    let icon: String                 // SF Symbol name
     let meetup: Bool
     let attending: Int               // people who said going or are already here
+    var image: UIImage? = nil        // a festival icon, when the pin wears one
 
-    init(title: String, icon: String, meetup: Bool, attending: Int) {
-        self.title = title; self.icon = icon; self.meetup = meetup; self.attending = attending
+    init(title: String, icon: String, meetup: Bool, attending: Int, image: UIImage? = nil) {
+        self.title = title; self.icon = icon; self.meetup = meetup; self.attending = attending; self.image = image
     }
 
-    init(pin: Pin, attending: Int) {
-        self.init(title: pin.title, icon: pin.icon ?? (pin.kind == .meetup ? "flag.fill" : "mappin"),
-                  meetup: pin.kind == .meetup, attending: attending)
+    init(pin: Pin, attending: Int, image: UIImage? = nil) {
+        self.init(title: pin.title, icon: pin.symbolName, meetup: pin.kind == .meetup, attending: attending, image: image)
     }
 
     var body: some View {
         VStack(spacing: 2) {
             ZStack(alignment: .topTrailing) {
-                Image(systemName: icon)
-                    .font(.subheadline.bold()).foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(meetup ? Color.orange : Color.indigo, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white, lineWidth: 2))
-                    .shadow(radius: 2)
+                tile
                 if attending > 0 {
                     Text("\(attending)").font(.caption2.bold()).foregroundStyle(.white)
                         .frame(minWidth: 16, minHeight: 16).background(.green, in: Circle())
@@ -37,11 +32,33 @@ struct PinMarker: View {
                 .padding(.horizontal, 4).background(.thinMaterial, in: Capsule())
         }
     }
+
+    private var tile: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit().padding(2)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 10))
+            } else {
+                Image(systemName: icon)
+                    .font(.subheadline.bold()).foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(meetup ? Color.orange : Color.indigo, in: RoundedRectangle(cornerRadius: 10))
+            }
+        }
+        .frame(width: 34, height: 34)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white, lineWidth: 2))
+        .shadow(radius: 2)
+    }
 }
 
 struct PinDraft: Identifiable {
     let id = UUID()
     let coordinate: CLLocationCoordinate2D
+    /// Presets, for a meetup started from a venue.
+    var kind: PinKind = .custom
+    var title = ""
+    var anchor: PlaceRef?
+    var meetAt: Date?
 }
 
 /// Creates a pin at `draft`, or edits an existing one when `editingPinId` is set.
@@ -61,11 +78,24 @@ struct NewPinView: View {
     @State private var meetAt = Date().addingTimeInterval(30 * 60)
     @State private var busy = false
 
+    @ViewBuilder private func festivalIcon(_ kind: FestivalKind, loaded: LoadedFestival) -> some View {
+        if let path = kind.icon, let image = loaded.icon(path) {
+            Image(uiImage: image).resizable().scaledToFit().frame(width: 30, height: 30)
+        } else {
+            Image(systemName: kind.symbol ?? "mappin").font(.title3).foregroundStyle(Color(hex: kind.tint ?? "#6B7280"))
+        }
+    }
+
     private func load() {
-        guard !loaded, let id = editingPinId, let pin = model.pins[id] else { return }
+        guard !loaded else { return }
         loaded = true
-        kind = pin.kind; title = pin.title; note = pin.note ?? ""; icon = pin.icon ?? "mappin"
-        if let ms = pin.meetAt { meetAt = Date(timeIntervalSince1970: Double(ms) / 1000) }
+        if let id = editingPinId, let pin = model.pins[id] {
+            kind = pin.kind; title = pin.title; note = pin.note ?? ""; icon = pin.icon ?? "mappin"
+            if let ms = pin.meetAt { meetAt = Date(timeIntervalSince1970: Double(ms) / 1000) }
+        } else if let draft {
+            kind = draft.kind; title = draft.title
+            if let when = draft.meetAt { meetAt = when }
+        }
     }
 
     private static let icons = ["mappin", "music.mic", "drop.fill", "fork.knife", "cross.case.fill", "figure.walk", "tent.fill", "bolt.fill"]
@@ -94,6 +124,20 @@ struct NewPinView: View {
                         }
                     }
                 }
+                if let loaded = model.festivals.active {
+                    Section(loaded.festival.manifest.name) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
+                            ForEach(loaded.festival.manifest.kinds) { kind in
+                                let value = Pin.festivalIconPrefix + kind.id
+                                festivalIcon(kind, loaded: loaded)
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                                    .background(icon == value ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                                    .onTapGesture { icon = value }
+                                    .accessibilityLabel(kind.name)
+                            }
+                        }
+                    }
+                }
                 if editingPinId != nil, let here = model.myCoordinate {
                     Section {
                         Button(newCoordinate == nil ? "Move to my location" : "Will move to my location") { newCoordinate = here }
@@ -116,7 +160,7 @@ struct NewPinView: View {
                                                       meetAt: meetAt, coordinate: newCoordinate)
                             } else if let draft {
                                 await model.dropPin(kind: kind, title: name, note: note, icon: icon,
-                                                    at: draft.coordinate, meetAt: kind == .meetup ? meetAt : nil)
+                                                    at: draft.coordinate, meetAt: kind == .meetup ? meetAt : nil, anchor: draft.anchor)
                             }
                             busy = false
                             if model.status == nil { dismiss() }
@@ -129,34 +173,32 @@ struct NewPinView: View {
     }
 }
 
-struct SelectedPin: Identifiable { let id: String }
+struct SelectedPlace: Identifiable {
+    let ref: PlaceRef
+    var id: String { ref.string }
+}
 
-struct PinDetailView: View {
+/// A crew pin or a festival venue: where it is, who is going, and what to do about it.
+struct PlaceDetailView: View {
     let model: CrewModel
-    let pinId: String
+    let ref: PlaceRef
     @Environment(\.dismiss) private var dismiss
     @State private var showEdit = false
+    @State private var meetupDraft: PinDraft?
+    @State private var nested: SelectedPlace?
 
     var body: some View {
         NavigationStack {
-            if let pin = model.pins[pinId] {
+            if let place = model.place(ref) {
                 List {
-                    Section {
-                        if let note = pin.note { Text(note) }
-                        if pin.kind == .meetup, let ms = pin.meetAt {
-                            Label(Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .shortened),
-                                  systemImage: "clock")
-                        }
-                        Label("Dropped by " + (model.profiles[pin.createdBy]?.displayName ?? "…"), systemImage: "person")
-                            .foregroundStyle(.secondary)
-                    }
+                    header(place)
                     Section {
                         Button {
-                            model.navigate(to: .pin(pinId)); dismiss()
+                            model.navigate(to: .place(ref)); dismiss()
                         } label: { Label("Navigate here", systemImage: "location.north.line.fill") }
                     }
                     Section("Are you going?") {
-                        if model.myStatus(for: pinId) == .here {
+                        if model.myStatus(for: ref) == .here {
                             Label("You're here", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                         }
                         HStack {
@@ -167,7 +209,7 @@ struct PinDetailView: View {
                         .buttonStyle(.bordered)
                     }
                     Section("Who's going") {
-                        let people = model.people(for: pinId)
+                        let people = model.people(for: ref)
                         if people.isEmpty { Text("Nobody yet").foregroundStyle(.secondary) }
                         ForEach(people, id: \.uid) { person in
                             HStack {
@@ -177,36 +219,99 @@ struct PinDetailView: View {
                             }
                         }
                     }
-                    if model.canEdit(pin) {
+                    if place.venue != nil { venueSections(place) }
+                    if let pin = place.pin, model.canEdit(pin), case .pin(let id) = ref {
                         Section {
-                            Button("Move on map") { model.beginMove(pinId); dismiss() }
+                            Button("Move on map") { model.beginMove(id); dismiss() }
                             Button("Delete pin", role: .destructive) {
-                                Task { await model.deletePin(id: pinId); dismiss() }
+                                Task { await model.deletePin(id: id); dismiss() }
                             }
                         }
                     }
                 }
-                .navigationTitle(pin.title)
+                .navigationTitle(place.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-                    if model.canEdit(pin) {
+                    if let pin = place.pin, model.canEdit(pin) {
                         ToolbarItem(placement: .cancellationAction) { Button("Edit") { showEdit = true } }
                     }
                 }
-                .sheet(isPresented: $showEdit) { NewPinView(model: model, draft: nil, editingPinId: pinId) }
+                .sheet(isPresented: $showEdit) {
+                    if case .pin(let id) = ref { NewPinView(model: model, draft: nil, editingPinId: id) }
+                }
+                .sheet(item: $meetupDraft) { NewPinView(model: model, draft: $0) }
+                .sheet(item: $nested) { PlaceDetailView(model: model, ref: $0.ref) }
             } else {
-                ContentUnavailableView("This pin was removed", systemImage: "mappin.slash")
+                ContentUnavailableView(ref.pinId != nil ? "This pin was removed" : "This place isn't on the map",
+                                       systemImage: "mappin.slash")
             }
         }
         .presentationDetents([.medium, .large])
     }
 
+    @ViewBuilder private func header(_ place: CrewModel.PlaceInfo) -> some View {
+        if let venue = place.venue {
+            Section {
+                HStack(spacing: 14) {
+                    if let image = model.festivalIcon(for: place) {
+                        Image(uiImage: image).resizable().scaledToFit().frame(width: 56, height: 56)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(venue.kind.name).font(.subheadline).foregroundStyle(.secondary)
+                        if let note = venue.poi.note { Text(note).font(.footnote) }
+                    }
+                }
+            }
+        } else if let pin = place.pin {
+            Section {
+                if let note = pin.note { Text(note) }
+                if pin.kind == .meetup, let ms = pin.meetAt {
+                    Label(Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .shortened),
+                          systemImage: "clock")
+                }
+                if let anchor = pin.anchorRef.flatMap(PlaceRef.init), let at = model.place(anchor) {
+                    Label("At " + at.title, systemImage: "mappin.and.ellipse")
+                }
+                Label("Dropped by " + (model.profiles[pin.createdBy]?.displayName ?? "…"), systemImage: "person")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Venues can't be edited or moved, but the crew can meet at them.
+    @ViewBuilder private func venueSections(_ place: CrewModel.PlaceInfo) -> some View {
+        Section {
+            Button {
+                meetupDraft = PinDraft(coordinate: place.coordinate, kind: .meetup, title: "Meet at " + place.title,
+                                       anchor: ref, meetAt: Date().addingTimeInterval(30 * 60))
+            } label: { Label("Make a meetup here", systemImage: "flag.fill") }
+        }
+        let meetups = model.pins.filter { $0.value.anchorRef == ref.string }
+            .sorted { ($0.value.meetAt ?? .max, $0.key) < ($1.value.meetAt ?? .max, $1.key) }
+        if !meetups.isEmpty {
+            Section("Meetups here") {
+                ForEach(meetups, id: \.key) { id, pin in
+                    Button { nested = SelectedPlace(ref: .pin(id)) } label: {
+                        HStack {
+                            Label(pin.title, systemImage: "flag.fill")
+                            Spacer()
+                            if let ms = pin.meetAt {
+                                Text(Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .omitted, time: .shortened))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func statusButton(_ title: String, _ status: IntentStatus?, _ symbol: String) -> some View {
         // "Not going" clears my answer, so it is never shown as selected.
-        let selected = status != nil && model.myStatus(for: pinId) == status
+        let selected = status != nil && model.myStatus(for: ref) == status
         return Button {
-            Task { await model.setMyStatus(status, for: pinId) }
+            Task { await model.setMyStatus(status, for: ref) }
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: symbol)

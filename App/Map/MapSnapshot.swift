@@ -27,9 +27,11 @@ struct MapSnapshot: Equatable {
 
     struct Place: Equatable {
         enum Style: Equatable {
-            case crewPin(symbol: String, meetup: Bool)
+            /// `iconPath` is a festival icon file (a pin wearing "fest:<kind>"); the symbol is used without it.
+            case crewPin(symbol: String, meetup: Bool, iconPath: String?)
             /// A festival venue. `iconPath` is relative to the festival bundle; the symbol and tint are the fallback.
-            case venue(iconPath: String?, symbol: String, tint: String?, showTitle: Bool, meetupBadge: Bool)
+            /// `meetups` counts crew meetups anchored here; `soonest` is the earliest `meetAt` among them.
+            case venue(iconPath: String?, symbol: String, tint: String?, showTitle: Bool, meetups: Int, soonest: Int64?)
         }
         enum Anchor: Equatable { case center, bottom }
 

@@ -7,7 +7,17 @@ import FestyCore
 @MainActor
 @Observable
 final class CrewModel {
-    enum NavTarget: Equatable { case friend(String), pin(String) }
+    enum NavTarget: Equatable { case friend(String), place(PlaceRef) }
+
+    /// A crew pin or a festival venue, resolved to what the screens need.
+    struct PlaceInfo {
+        let ref: PlaceRef
+        let title: String
+        let coordinate: CLLocationCoordinate2D
+        let kindName: String?              // venues: "Stages", "Water", ...
+        let venue: ResolvedPOI?
+        let pin: Pin?
+    }
 
     /// What the guidance card shows: where the target is relative to me.
     struct NavState {
@@ -244,7 +254,7 @@ final class CrewModel {
             for await snapshot in store.pins(groupId: crew.groupId) {
                 self.reconcileMovedPins(old: self.pins, new: snapshot)
                 self.pins = snapshot
-                if case .pin(let id) = self.navTarget, snapshot[id] == nil { self.navTarget = nil }   // the pin was deleted
+                if case .place(.pin(let id)) = self.navTarget, snapshot[id] == nil { self.navTarget = nil }   // the pin was deleted
             }
         }
         intentsTask?.cancel()
@@ -321,7 +331,7 @@ final class CrewModel {
 
     var navigation: NavState? { navTarget.flatMap(navState(for:)) }
 
-    /// Straight-line guidance from my GPS position to a friend or a pin.
+    /// Straight-line guidance from my GPS position to a friend, a pin or a venue.
     func navState(for target: NavTarget) -> NavState? {
         let name: String
         let coordinate: CLLocationCoordinate2D?
@@ -329,10 +339,10 @@ final class CrewModel {
         case .friend(let uid):
             name = profiles[uid]?.displayName ?? "…"
             coordinate = locations[uid]?.coordinate                 // nil while they are paused or offline
-        case .pin(let id):
-            guard let pin = pins[id] else { return nil }
-            name = pin.title
-            coordinate = pin.coordinate
+        case .place(let ref):
+            guard let place = place(ref) else { return nil }
+            name = place.title
+            coordinate = place.coordinate
         }
         var friendUid: String?, friendOpen = false, theirAccuracy: Double?
         if case .friend(let uid) = target {
@@ -369,15 +379,15 @@ final class CrewModel {
         }
     }
 
-    func savePlan(title: String, start: Date, end: Date?, pinId: String?, mine: Bool, editing: TimelineEntry?) async {
+    func savePlan(title: String, start: Date, end: Date?, place: PlaceRef?, mine: Bool, editing: TimelineEntry?) async {
         guard let gid = groupId else { return }
         await run { [self] in
             let item = PlanItem(title: title, startAt: Self.ms(start), endAt: end.map(Self.ms),
-                                targetRef: pinId.map(Pin.ref), createdBy: editing?.item.createdBy ?? myUid)
+                                targetRef: place?.string, createdBy: editing?.item.createdBy ?? myUid)
             _ = try await store.savePlan(item, id: editing?.itemId, mine: editing.map { $0.owner != .crew } ?? mine, groupId: gid)
             // Planning to be somewhere yourself means you're going there.
-            if mine, let pinId, myStatus(for: pinId) == nil {
-                try? await store.setIntent(groupId: gid, ref: Pin.ref(pinId), status: .going, etaAt: nil)
+            if mine, let place, myStatus(for: place) == nil {
+                try? await store.setIntent(groupId: gid, ref: place.string, status: .going, etaAt: nil)
             }
         }
     }
@@ -394,12 +404,15 @@ final class CrewModel {
     /// Where I last was, for dropping a pin "here".
     var myCoordinate: CLLocationCoordinate2D? { lastFix?.coordinate }
 
-    func dropPin(kind: PinKind, title: String, note: String, icon: String, at coordinate: CLLocationCoordinate2D, meetAt: Date?) async {
+    /// Drops a pin. With an `anchor` (a meetup at a venue) the pin sits where the anchor is and remembers it.
+    func dropPin(kind: PinKind, title: String, note: String, icon: String, at coordinate: CLLocationCoordinate2D, meetAt: Date?,
+                 anchor: PlaceRef? = nil) async {
         guard let gid = groupId else { return }
         await run { [self] in
-            let pin = Pin(kind: kind, title: title, note: note.isEmpty ? nil : note, lat: coordinate.latitude,
-                          lng: coordinate.longitude, icon: icon, meetAt: meetAt.map { Int64($0.timeIntervalSince1970 * 1000) },
-                          createdBy: myUid)
+            let spot = anchor.flatMap { place($0)?.coordinate } ?? coordinate
+            let pin = Pin(kind: kind, title: title, note: note.isEmpty ? nil : note, lat: spot.latitude,
+                          lng: spot.longitude, icon: icon, anchorRef: anchor?.string,
+                          meetAt: meetAt.map { Int64($0.timeIntervalSince1970 * 1000) }, createdBy: myUid)
             let id = try await store.createPin(pin, groupId: gid)
             // The person who drops a pin is going to it, which is what "who's going" is for.
             try? await store.setIntent(groupId: gid, ref: Pin.ref(id), status: .going, etaAt: nil)
@@ -433,17 +446,29 @@ final class CrewModel {
         await run { [self] in try await store.deletePin(groupId: gid, pinId: id) }
     }
 
-    func myStatus(for pinId: String) -> IntentStatus? { intents[Pin.ref(pinId)]?[myUid]?.status }
-
-    func setMyStatus(_ status: IntentStatus?, for pinId: String) async {
-        guard let gid = groupId else { return }
-        await run { [self] in try await store.setIntent(groupId: gid, ref: Pin.ref(pinId), status: status, etaAt: nil) }
+    /// A crew pin or a venue of the active festival; nil when it is gone (a deleted pin, another festival's venue).
+    func place(_ ref: PlaceRef) -> PlaceInfo? {
+        switch ref {
+        case .pin(let id):
+            guard let pin = pins[id] else { return nil }
+            return PlaceInfo(ref: ref, title: pin.title, coordinate: pin.coordinate, kindName: nil, venue: nil, pin: pin)
+        case .poi:
+            guard let venue = festivals.active?.festival.poi(for: ref) else { return nil }
+            return PlaceInfo(ref: ref, title: venue.poi.name, coordinate: venue.coordinate, kindName: venue.kind.name, venue: venue, pin: nil)
+        }
     }
 
-    /// Everyone with a status on this pin, going/here first.
-    func people(for pinId: String) -> [(uid: String, name: String, status: IntentStatus)] {
+    func myStatus(for place: PlaceRef) -> IntentStatus? { intents[place.string]?[myUid]?.status }
+
+    func setMyStatus(_ status: IntentStatus?, for place: PlaceRef) async {
+        guard let gid = groupId else { return }
+        await run { [self] in try await store.setIntent(groupId: gid, ref: place.string, status: status, etaAt: nil) }
+    }
+
+    /// Everyone with a status on this place, going/here first.
+    func people(for place: PlaceRef) -> [(uid: String, name: String, status: IntentStatus)] {
         let order: [IntentStatus: Int] = [.here: 0, .going: 1, .maybe: 2]
-        return (intents[Pin.ref(pinId)] ?? [:])
+        return (intents[place.string] ?? [:])
             .map { (uid: $0.key, name: profiles[$0.key]?.displayName ?? "…", status: $0.value.status) }
             .sorted { (order[$0.status]!, $0.name) < (order[$1.status]!, $1.name) }
     }
@@ -458,7 +483,7 @@ final class CrewModel {
     private func reconcileMovedPins(old: [String: Pin], new: [String: Pin]) {
         guard let gid = groupId else { return }
         for (id, pin) in new {
-            guard let before = old[id], myStatus(for: id) == .here,
+            guard let before = old[id], myStatus(for: .pin(id)) == .here,
                   Navigation.distance(from: before.coordinate, to: pin.coordinate) > 5 else { continue }
             let stillThere = myLocation.map { Navigation.distance(from: $0.coordinate, to: pin.coordinate) <= Arrival.radiusMeters } ?? false
             if !stillThere { Task { [store] in try? await store.setIntent(groupId: gid, ref: Pin.ref(id), status: .going, etaAt: nil) } }
@@ -469,8 +494,16 @@ final class CrewModel {
     private func checkArrival(_ fix: CLLocation) {
         guard let gid = groupId else { return }
         let mine = intents.compactMapValues { $0[myUid] }
+        var targets = pins.map { ArrivalTarget(ref: Pin.ref($0.key), coordinate: $0.value.coordinate, radius: Arrival.radiusMeters) }
+        // Only venues I said I'm going to are checked, not every point of interest on every fix.
+        if let festival = festivals.active?.festival {
+            for (ref, intent) in mine where intent.status == .going {
+                guard let place = PlaceRef(ref), let venue = festival.poi(for: place) else { continue }
+                targets.append(ArrivalTarget(ref: ref, coordinate: venue.coordinate, radius: festival.arrivalRadius(for: venue)))
+            }
+        }
         let arrived = Arrival.arrivedRefs(fix: fix.coordinate, accuracy: fix.horizontalAccuracy >= 0 ? fix.horizontalAccuracy : nil,
-                                          pins: pins, myIntents: mine)
+                                          targets: targets, myIntents: mine)
         for ref in arrived {
             Task { [store] in try? await store.setIntent(groupId: gid, ref: ref, status: .here, etaAt: nil) }
         }

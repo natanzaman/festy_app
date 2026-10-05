@@ -40,7 +40,11 @@ public enum FestivalValidator {
             if !PlaceRef.isValidId(id) { error(path, "\"\(id)\" is not a valid id (1-40 letters, digits, _ or -)") }
         }
         checkId(m.id, "id")
-        for (i, k) in m.kinds.enumerated() { checkId(k.id, "kinds[\(i)].id") }
+        for (i, k) in m.kinds.enumerated() {
+            checkId(k.id, "kinds[\(i)].id")
+            // A crew pin can wear the kind's icon as "fest:<id>", and pin icons are capped at 40 characters.
+            if k.id.count > 35 { error("kinds[\(i)].id", "kind ids can be at most 35 characters (pins store \"fest:<id>\")") }
+        }
         for (i, p) in m.pois.enumerated() { checkId(p.id, "pois[\(i)].id") }
         for (i, p) in m.overlay.controlPoints.enumerated() { checkId(p.id, "overlay.controlPoints[\(i)].id") }
         for (i, s) in m.sets.enumerated() { checkId(s.id, "sets[\(i)].id") }

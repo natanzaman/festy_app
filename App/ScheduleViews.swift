@@ -65,9 +65,7 @@ struct ScheduleView: View {
                     Text(model.ownerLabel(entry))
                         .font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
                         .background(entry.owner == .crew ? Color.orange.opacity(0.2) : Color.blue.opacity(0.15), in: Capsule())
-                    if let pinId = entry.pinId, let pin = model.pins[pinId] {
-                        Label(pin.title, systemImage: pin.icon ?? "mappin").font(.caption).foregroundStyle(.secondary)
-                    }
+                    if let place = entry.place { PlaceLabel(model: model, ref: place) }
                 }
             }
         }
@@ -93,7 +91,7 @@ struct PlanEditorView: View {
     @State private var start = Date().addingTimeInterval(3600)
     @State private var hasEnd = false
     @State private var end = Date().addingTimeInterval(2 * 3600)
-    @State private var pinId: String?
+    @State private var place: PlaceRef?
     @State private var mine = false
     @State private var loaded = false
 
@@ -114,10 +112,25 @@ struct PlanEditorView: View {
                     if hasEnd { DatePicker("Ends", selection: $end, in: start...) }
                 }
                 Section("Where") {
-                    Picker("Pin", selection: $pinId) {
-                        Text("Nowhere in particular").tag(String?.none)
-                        ForEach(model.pins.sorted { $0.value.title < $1.value.title }, id: \.key) { id, pin in
-                            Text(pin.title).tag(String?.some(id))
+                    Picker("Place", selection: $place) {
+                        Text("Nowhere in particular").tag(PlaceRef?.none)
+                        // A plan may point at a pin that was deleted or another festival's venue; keep it selectable.
+                        if let current = place, model.place(current) == nil {
+                            Text("Unavailable place").tag(PlaceRef?.some(current))
+                        }
+                        if !model.pins.isEmpty {
+                            Section("Crew pins") {
+                                ForEach(model.pins.sorted { ($0.value.title, $0.key) < ($1.value.title, $1.key) }, id: \.key) { id, pin in
+                                    Text(pin.title).tag(PlaceRef?.some(.pin(id)))
+                                }
+                            }
+                        }
+                        ForEach(venueGroups, id: \.kind.id) { group in
+                            Section(group.kind.name) {
+                                ForEach(group.venues) { venue in
+                                    Text(venue.poi.name).tag(PlaceRef?.some(group.ref(venue)))
+                                }
+                            }
                         }
                     }
                 }
@@ -131,7 +144,7 @@ struct PlanEditorView: View {
                     Button("Save") {
                         Task {
                             await model.savePlan(title: title.trimmingCharacters(in: .whitespaces), start: start,
-                                                 end: hasEnd ? max(end, start) : nil, pinId: pinId, mine: mine, editing: editing)
+                                                 end: hasEnd ? max(end, start) : nil, place: place, mine: mine, editing: editing)
                             if model.status == nil { dismiss() }
                         }
                     }
@@ -142,12 +155,24 @@ struct PlanEditorView: View {
         }
     }
 
+    /// The active festival's venues, one group per kind, stages first.
+    private var venueGroups: [(kind: FestivalKind, venues: [ResolvedPOI], ref: (ResolvedPOI) -> PlaceRef)] {
+        guard let festival = model.festivals.active?.festival else { return [] }
+        let rank: [FestivalKind.Priority: Int] = [.required: 0, .high: 1, .low: 2]
+        return festival.manifest.kinds
+            .sorted { (rank[$0.priority]!, $0.name) < (rank[$1.priority]!, $1.name) }
+            .compactMap { kind in
+                let venues = festival.pois.values.filter { $0.poi.kind == kind.id }.sorted { ($0.poi.name, $0.id) < ($1.poi.name, $1.id) }
+                return venues.isEmpty ? nil : (kind: kind, venues: venues, ref: { festival.ref($0.id) })
+            }
+    }
+
     private func load() {
         guard !loaded, let item = editing?.item else { return }
         loaded = true
         title = item.title
         start = Date(timeIntervalSince1970: Double(item.startAt) / 1000)
         if let endAt = item.endAt { hasEnd = true; end = Date(timeIntervalSince1970: Double(endAt) / 1000) }
-        pinId = editing?.pinId
+        place = editing?.place
     }
 }

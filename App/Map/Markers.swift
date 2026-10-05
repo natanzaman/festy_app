@@ -32,7 +32,7 @@ struct VenueMarker: View {
     let tint: Color
     let title: String?                   // only stages carry a label, to keep the map clear
     let attending: Int
-    let meetupBadge: Bool
+    let meetups: Int                     // crew meetups anchored at this venue
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -44,10 +44,14 @@ struct VenueMarker: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            if meetupBadge {
-                Image(systemName: "flag.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                    .frame(width: 16, height: 16).background(.orange, in: Circle())
-                    .offset(x: -6, y: -6)
+            if meetups > 0 {
+                HStack(spacing: 1) {
+                    Image(systemName: "flag.fill").font(.system(size: 9, weight: .bold))
+                    if meetups > 1 { Text("\(meetups)").font(.system(size: 9, weight: .bold)) }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16).background(.orange, in: Capsule())
+                .offset(x: -6, y: -6)
             }
         }
         .overlay(alignment: .top) {

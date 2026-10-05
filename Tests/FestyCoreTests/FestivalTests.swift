@@ -187,6 +187,12 @@ final class FestivalValidatorTests: XCTestCase {
         assertError(try errors { $0.timeZone = "Mars/Olympus" }, path: "timeZone")
     }
 
+    func testKindIdsMustFitInAFestivalPinIcon() throws {
+        assertError(try errors { $0.kinds[0].id = String(repeating: "k", count: 36) }, path: "kinds[0].id")
+        XCTAssertFalse(try errors { $0.kinds[0].id = String(repeating: "k", count: 35); for i in $0.pois.indices where $0.pois[i].kind == "stage" { $0.pois[i].kind = String(repeating: "k", count: 35) } }
+            .contains { $0.path == "kinds[0].id" })
+    }
+
     func testDuplicatesAndReferences() throws {
         assertError(try errors { $0.kinds.append($0.kinds[0]) }, path: "kinds[6]")
         assertError(try errors { $0.pois.append($0.pois[0]) }, path: "pois[22]")

@@ -60,6 +60,14 @@ struct FestivalLayersView: View {
             Text(kind.name)
             Text("\(count)").foregroundStyle(.secondary)
             Spacer()
+            Button("Nearest") {
+                guard let here = model.myCoordinate, let nearest = loaded.festival.nearest(kind: kind.id, to: here).first else { return }
+                model.navigate(to: .place(loaded.festival.ref(nearest.id)))
+                dismiss()
+            }
+            .font(.caption.bold())
+            .buttonStyle(.bordered)
+            .disabled(model.myCoordinate == nil || count == 0)
             Button { store.setKind(kind.id, hidden: !hidden) } label: {
                 Image(systemName: hidden ? "eye.slash" : "eye").foregroundStyle(hidden ? .secondary : Color.accentColor)
             }

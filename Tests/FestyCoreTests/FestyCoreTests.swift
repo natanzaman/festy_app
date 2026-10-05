@@ -469,3 +469,44 @@ final class UpcomingPlansTests: XCTestCase {
         XCTAssertEqual(entry?.owner, .member("amy"))
     }
 }
+
+final class VenueArrivalTests: XCTestCase {
+    private let spot = CLLocationCoordinate2D(latitude: 37.7700, longitude: -122.4800)
+
+    private func fix(metersNorth: Double) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: spot.latitude + metersNorth / 111_320, longitude: spot.longitude)
+    }
+
+    func testEachTargetUsesItsOwnRadius() {
+        let stage = ArrivalTarget(ref: "poi:e:stage", coordinate: spot, radius: 75)
+        let water = ArrivalTarget(ref: "poi:e:water", coordinate: spot, radius: 20)
+        let going = ["poi:e:stage": Intent(status: .going), "poi:e:water": Intent(status: .going)]
+        XCTAssertEqual(Arrival.arrivedRefs(fix: fix(metersNorth: 60), accuracy: 5, targets: [stage, water], myIntents: going), ["poi:e:stage"])
+        XCTAssertEqual(Arrival.arrivedRefs(fix: fix(metersNorth: 25), accuracy: 5, targets: [water], myIntents: going), [])
+        XCTAssertEqual(Arrival.arrivedRefs(fix: fix(metersNorth: 15), accuracy: 5, targets: [water], myIntents: going), ["poi:e:water"])
+    }
+
+    func testOnlyGoingAndOnlyWithGoodAccuracy() {
+        let stage = ArrivalTarget(ref: "poi:e:stage", coordinate: spot, radius: 75)
+        XCTAssertEqual(Arrival.arrivedRefs(fix: fix(metersNorth: 10), accuracy: 5, targets: [stage], myIntents: ["poi:e:stage": Intent(status: .maybe)]), [])
+        XCTAssertEqual(Arrival.arrivedRefs(fix: fix(metersNorth: 10), accuracy: 5, targets: [stage], myIntents: ["poi:e:stage": Intent(status: .here)]), [])
+        XCTAssertEqual(Arrival.arrivedRefs(fix: fix(metersNorth: 10), accuracy: 90, targets: [stage], myIntents: ["poi:e:stage": Intent(status: .going)]), [])
+        XCTAssertEqual(Arrival.arrivedRefs(fix: fix(metersNorth: 10), accuracy: nil, targets: [stage], myIntents: [:]), [])
+    }
+
+    func testFestivalIconsOnPins() {
+        var pin = Pin(kind: .custom, title: "t", lat: 0, lng: 0, icon: "fest:water", createdBy: "u")
+        XCTAssertEqual(pin.festivalKindId, "water")
+        XCTAssertEqual(pin.symbolName, "mappin")                    // not an SF Symbol
+        pin.icon = "drop.fill"
+        XCTAssertNil(pin.festivalKindId)
+        XCTAssertEqual(pin.symbolName, "drop.fill")
+        pin.icon = "fest:"
+        XCTAssertNil(pin.festivalKindId)
+        pin.icon = nil
+        XCTAssertEqual(pin.symbolName, "mappin")
+        pin.kind = .meetup
+        XCTAssertEqual(pin.symbolName, "flag.fill")
+        XCTAssertLessThanOrEqual(("fest:" + String(repeating: "k", count: 35)).count, 40)
+    }
+}
