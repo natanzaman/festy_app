@@ -5,11 +5,10 @@ import FestyCore
 struct CrewMapView: View {
     let model: CrewModel
     let crew: CrewInfo
-    @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
+    @State private var controller = MapController()
     @State private var showRoster = false
     @State private var showSchedule = false
     @State private var headingUp = false          // false: north is up; true: the map turns to the way you face
-    @State private var cameraHeading = 0.0
     @State private var draft: PinDraft?
     @State private var selectedPin: SelectedPin?
     @State private var selectedMember: SelectedMember?
@@ -47,74 +46,44 @@ struct CrewMapView: View {
     private var mapLayer: some View {
         TimelineView(.periodic(from: .now, by: 15)) { timeline in
             let nowMs = Int64(timeline.date.timeIntervalSince1970 * 1000)
-            MapReader { proxy in
-                Map(position: $position) {
-                    UserAnnotation()
-                    facingCone
-                    routeLine
-                    pinAnnotations
-                    friendAnnotations(nowMs: nowMs)
-                }
-                .onMapCameraChange(frequency: .continuous) { cameraHeading = $0.camera.heading }
-                .mapControls { MapUserLocationButton(); MapCompass() }
+            FestyMapView(
+                snapshot: snapshot(nowMs: nowMs),
+                controller: controller,
+                onSelectFriend: { selectedMember = SelectedMember(id: $0) },
+                onSelectPlace: { ref in if let id = PlaceRef(ref)?.pinId { selectedPin = SelectedPin(id: id) } },
                 // Press and hold on the map to drop a pin right there (or to place a pin being moved).
-                .gesture(
-                    LongPressGesture(minimumDuration: 0.6)
-                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
-                        .onEnded { value in
-                            if case .second(true, let drag?) = value, let coordinate = proxy.convert(drag.location, from: .local) {
-                                if model.movingPinId != nil { Task { await model.finishMove(at: coordinate) } }
-                                else { draft = PinDraft(coordinate: coordinate) }
-                            }
-                        }
-                )
-            }
+                onLongPress: { coordinate in
+                    if model.movingPinId != nil { Task { await model.finishMove(at: coordinate) } }
+                    else { draft = PinDraft(coordinate: coordinate) }
+                },
+                // The user can pan out of follow mode; keep the toggle honest about it.
+                onTrackingMode: { headingUp = ($0 == .followWithHeading) }
+            )
+            .ignoresSafeArea()
         }
     }
 
-    /// Which way the phone is facing, drawn on your own position.
-    @MapContentBuilder private var facingCone: some MapContent {
-        if let me = model.myLocation, let heading = model.myHeading {
-            Annotation("", coordinate: me.coordinate, anchor: .center) {
-                HeadingCone(angle: heading - cameraHeading)
-            }
-            .annotationTitles(.hidden)
+    /// Everything the map draws right now, as values.
+    private func snapshot(nowMs: Int64) -> MapSnapshot {
+        let friends = model.locations.sorted(by: { $0.key < $1.key }).compactMap { uid, loc -> MapSnapshot.Friend? in
+            guard uid != model.myUid, let coord = loc.coordinate else { return nil }
+            let state = MarkerState.of(loc, nowMs: nowMs)
+            let profile = model.profiles[uid]
+            return MapSnapshot.Friend(uid: uid, coord: Coordinate(coord), name: profile?.displayName ?? "?",
+                                      colorHex: profile?.avatarColor ?? "#888888", state: state,
+                                      accuracy: state == .live ? loc.acc : nil)
         }
-    }
-
-    /// A straight line from you to whoever or whatever you are heading to.
-    @MapContentBuilder private var routeLine: some MapContent {
+        let places = model.pins.sorted(by: { $0.key < $1.key }).map { id, pin in
+            MapSnapshot.Place(ref: Pin.ref(id), coord: Coordinate(pin.coordinate), title: pin.title,
+                              style: .crewPin(symbol: pin.icon ?? (pin.kind == .meetup ? "flag.fill" : "mappin"), meetup: pin.kind == .meetup),
+                              attending: model.people(for: id).filter { $0.status != .maybe }.count,
+                              displayPriority: MKFeatureDisplayPriority.required.rawValue, anchor: .bottom)
+        }
+        var route: [Coordinate]?
         if let me = model.myLocation, let target = model.navigation?.coordinate {
-            MapPolyline(coordinates: [me.coordinate, target])
-                .stroke(.blue, style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: [8, 8]))
+            route = [Coordinate(me.coordinate), Coordinate(target)]
         }
-    }
-
-    @MapContentBuilder private var pinAnnotations: some MapContent {
-        ForEach(model.pins.sorted(by: { $0.key < $1.key }), id: \.key) { id, pin in
-            Annotation(pin.title, coordinate: pin.coordinate, anchor: .bottom) {
-                PinMarker(pin: pin, attending: model.people(for: id).filter { $0.status != .maybe }.count)
-                    .onTapGesture { selectedPin = SelectedPin(id: id) }
-            }
-            .annotationTitles(.hidden)
-        }
-    }
-
-    @MapContentBuilder private func friendAnnotations(nowMs: Int64) -> some MapContent {
-        ForEach(model.locations.sorted(by: { $0.key < $1.key }), id: \.key) { uid, loc in
-            if uid != model.myUid, let coord = loc.coordinate {
-                let state = MarkerState.of(loc, nowMs: nowMs)
-                let profile = model.profiles[uid]
-                Annotation(profile?.displayName ?? uid, coordinate: coord) {
-                    FriendMarker(name: profile?.displayName ?? "?", colorHex: profile?.avatarColor ?? "#888888", state: state)
-                        .onTapGesture { selectedMember = SelectedMember(id: uid) }
-                }
-                if let acc = loc.acc, state == .live {
-                    MapCircle(center: coord, radius: acc)
-                        .foregroundStyle(Color(hex: profile?.avatarColor ?? "#888888").opacity(0.15))
-                }
-            }
-        }
+        return MapSnapshot(friends: friends, places: places, route: route, myHeading: model.myHeading)
     }
 
     // MARK: Overlays
@@ -131,9 +100,11 @@ struct CrewMapView: View {
 
     private var mapButtons: some View {
         VStack(spacing: 12) {
+            CompassButton(controller: controller).frame(width: 44, height: 44)
+            TrackingButton(controller: controller).frame(width: 44, height: 44)
             Button {
                 headingUp.toggle()
-                position = .userLocation(followsHeading: headingUp, fallback: .automatic)
+                controller.setFollow(headingUp: headingUp)
             } label: {
                 Image(systemName: headingUp ? "location.north.line.fill" : "location.north")
                     .font(.title3).padding(14)
@@ -184,7 +155,7 @@ extension CrewMapView {
         let minSide = 400 * MKMapPointsPerMeterAtLatitude(me.latitude)         // never zoom in tighter than ~400 m
         rect = rect.insetBy(dx: -max(rect.width * 0.5, minSide / 2), dy: -max(rect.height * 0.5, minSide / 2))
         headingUp = false
-        position = .rect(rect)
+        controller.show(rect, edgePadding: UIEdgeInsets(top: 140, left: 20, bottom: 220, right: 20))
     }
 }
 
@@ -247,29 +218,6 @@ private struct LocationOffBanner: View {
             Label("Location is off. Tap to fix it in Settings.", systemImage: "location.slash")
                 .font(.caption).padding(8)
                 .background(.red.opacity(0.9), in: Capsule()).foregroundStyle(.white)
-        }
-    }
-}
-
-private struct FriendMarker: View {
-    let name: String
-    let colorHex: String
-    let state: MarkerState
-
-    var body: some View {
-        Text(String(name.prefix(1)))
-            .font(.headline).foregroundStyle(.white)
-            .frame(width: 34, height: 34)
-            .background(fill, in: Circle())
-            .overlay(Circle().stroke(.white, lineWidth: 2))
-            .shadow(radius: 2)
-    }
-
-    private var fill: Color {
-        switch state {
-        case .live: Color(hex: colorHex)
-        case .faded: Color(hex: colorHex).opacity(0.5)
-        case .stale, .paused, .offline, .unknown: .gray
         }
     }
 }

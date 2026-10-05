@@ -4,16 +4,27 @@ import FestyCore
 
 /// A spot someone dropped that the crew can see and head to.
 struct PinMarker: View {
-    let pin: Pin
+    let title: String
+    let icon: String
+    let meetup: Bool
     let attending: Int               // people who said going or are already here
+
+    init(title: String, icon: String, meetup: Bool, attending: Int) {
+        self.title = title; self.icon = icon; self.meetup = meetup; self.attending = attending
+    }
+
+    init(pin: Pin, attending: Int) {
+        self.init(title: pin.title, icon: pin.icon ?? (pin.kind == .meetup ? "flag.fill" : "mappin"),
+                  meetup: pin.kind == .meetup, attending: attending)
+    }
 
     var body: some View {
         VStack(spacing: 2) {
             ZStack(alignment: .topTrailing) {
-                Image(systemName: pin.icon ?? (pin.kind == .meetup ? "flag.fill" : "mappin"))
+                Image(systemName: icon)
                     .font(.subheadline.bold()).foregroundStyle(.white)
                     .frame(width: 34, height: 34)
-                    .background(pin.kind == .meetup ? Color.orange : Color.indigo, in: RoundedRectangle(cornerRadius: 10))
+                    .background(meetup ? Color.orange : Color.indigo, in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white, lineWidth: 2))
                     .shadow(radius: 2)
                 if attending > 0 {
@@ -22,7 +33,7 @@ struct PinMarker: View {
                         .offset(x: 6, y: -6)
                 }
             }
-            Text(pin.title).font(.caption2.bold()).lineLimit(1)
+            Text(title).font(.caption2.bold()).lineLimit(1)
                 .padding(.horizontal, 4).background(.thinMaterial, in: Capsule())
         }
     }
