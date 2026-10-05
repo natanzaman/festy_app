@@ -13,7 +13,7 @@ Crew-finder iOS app (SwiftUI, iOS 17+): live friend locations, pins, going/maybe
 
 ## Commands
 - Core tests: `swift test`
-- Festival Studio is mid-build (8a done; 8b and 8c to do): resume from "Phase 8 status and handoff" in `plan.md`. Maths and validator tests: `node --test "tools/festival-studio/*.test.mjs"` (quote the glob; see `tools/festival-studio/README.md`).
+- Festival Studio is built (Phase 8 done); see "Phase 8 status and handoff" in `plan.md` for what is still unverified. Maths and validator tests: `node --test "tools/festival-studio/*.test.mjs"` (quote the glob; see `tools/festival-studio/README.md`).
 - Regenerate the demo festivals (deterministic): `swift tools/make-demo-festival.swift`. `swift test` validates every folder in `Festivals/`.
 - Regenerate the project: `xcodegen generate` (after any `project.yml` change, or after adding files under `App/` or `Festivals/`; `brew install xcodegen` if missing)
 - Build for simulator (get device names from `xcrun simctl list devices available`):

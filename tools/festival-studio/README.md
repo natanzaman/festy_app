@@ -3,7 +3,7 @@
 Turns a published festival map into a validated bundle (`Festivals/<id>/festival.json`, one map image, `icons/`).
 The format is section 4 of `plan.md`; the runbook is section 6.
 
-**Status (2026-10-05):** steps 8a (maths, validator) and 8b (placement UI: Meta and Control points tabs) are done. Still to build: icons, detection and export (**8c**: `detect.js`, Kinds, POIs and export tabs, the Coachella bundle).
+**Status (2026-10-05):** all of Phase 8 is done (8a maths and validator, 8b placement UI, 8c Kinds, POIs, detection, export and Open bundle folder). Open items are the UNVERIFIED ones in the `plan.md` Progress log.
 The full spec is Phase 8 in `plan.md`; the **"Phase 8 status and handoff"** subsection there is the place to resume from (decisions, per-step scope, environment checks, how to move machines).
 
 ## Run
