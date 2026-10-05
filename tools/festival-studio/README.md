@@ -3,10 +3,10 @@
 Turns a published festival map into a validated bundle (`Festivals/<id>/festival.json`, one map image, `icons/`).
 The format is section 4 of `plan.md`; the runbook is section 6.
 
-**Status (2026-10-05):** step 8a is done (the maths and the validator, with tests). Still to build: the placement UI (**8b**: `index.html`, `studio.js`, `streets.js`, `MeshImageLayer`) and icons, detection and export (**8c**: `detect.js`, Kinds, POIs and export tabs, the Coachella bundle).
+**Status (2026-10-05):** steps 8a (maths, validator) and 8b (placement UI: Meta and Control points tabs) are done. Still to build: icons, detection and export (**8c**: `detect.js`, Kinds, POIs and export tabs, the Coachella bundle).
 The full spec is Phase 8 in `plan.md`; the **"Phase 8 status and handoff"** subsection there is the place to resume from (decisions, per-step scope, environment checks, how to move machines).
 
-## Run (once 8b exists)
+## Run
 
 ```bash
 cd tools/festival-studio && python3 -m http.server 8765   # then open http://localhost:8765 in Chrome
@@ -20,7 +20,12 @@ Studio is plain ES modules with no build step. Libraries come from CDNs: Leaflet
 | --- | --- |
 | `georef.js` | Web Mercator, similarity / affine / piecewise (rubber-sheet) fitting, leave-one-out error. A line-for-line port of `Sources/FestyCore/Georeference.swift`. |
 | `validate.js` | Every rule in plan.md section 4, with the same paths and messages as `FestivalValidator.swift`. Pure: you tell it what the bundle folder contains. |
+| `index.html`, `studio.js` | The placement UI: two Leaflet panes, Meta and Control points tabs, autosave. `groundPosition()` is the one place a control point's lat/lng comes from. |
+| `streets.js` | Overpass fetch (debounced, cached), street lines, intersections and snapping. |
+| `mesh-layer.js`, `mesh-plan.js` | `MeshImageLayer` (live warped preview) and the street-line layer; the pure triangle maths. |
+| `meta.js` | Slug, time zone and lat,lng helpers. |
 | `georef.test.mjs` | Checks `georef.js` against `Tests/Fixtures/georef-cases.json`, the same frozen numbers the Swift tests use, so the two can't drift. |
+| `studio.test.mjs` | The pure parts of the UI: meta helpers, mesh plan, streets parsing, snapping and the fetch service. |
 | `validate.test.mjs` | Validates the bundled demos and mutates them to trigger each error kind. |
 
 ## Tests
