@@ -9,3 +9,7 @@ rules/node_modules/
 *-debug.log
 .firebase/
 build/
+
+# Copyrighted festival maps stay on this machine
+Festivals/coachella-*/
+tools/festival-studio/local/
