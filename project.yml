@@ -13,7 +13,10 @@ targets:
   Festy:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - App
+      - path: Festivals
+        type: folder        # folder reference: copied as Festivals/<id>/... into the app bundle
     dependencies:
       - package: FestyCore
       - package: Firebase

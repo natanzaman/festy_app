@@ -40,10 +40,19 @@ struct MapSnapshot: Equatable {
         var anchor: Anchor
     }
 
+    /// The festival picture to lay on the map. Compared by key and opacity only, so a snapshot stays cheap to compare.
+    struct FestivalLayer: Equatable {
+        let loaded: LoadedFestival
+        let opacity: Double
+
+        static func == (l: FestivalLayer, r: FestivalLayer) -> Bool { l.loaded.key == r.loaded.key && l.opacity == r.opacity }
+    }
+
     var friends: [Friend] = []
     var places: [Place] = []
     /// Me to the target, drawn as a dashed line.
     var route: [Coordinate]?
     /// Degrees clockwise from true north, for the facing cone.
     var myHeading: Double?
+    var festival: FestivalLayer?
 }

@@ -42,6 +42,7 @@ final class CrewModel {
     private(set) var navTarget: NavTarget?
     private(set) var isForeground = true
     let finder = PreciseFinder()
+    let festivals = FestivalStore()
     private(set) var groupPlan: [String: PlanItem] = [:]
     private(set) var memberPlans: [String: [String: PlanItem]] = [:] // uid -> item id -> plan
     private(set) var codeSent = false
@@ -218,11 +219,15 @@ final class CrewModel {
         profileTasks.values.forEach { $0.cancel() }
         profileTasks = [:]
         locations = [:]; pins = [:]; intents = [:]; groupPlan = [:]; memberPlans = [:]; navTarget = nil
+        festivals.deactivate()
     }
 
     private func enter(_ crew: CrewInfo) {
         if let mock = store as? MockLocationStore { mock.startSimulation(groupId: crew.groupId) }
         phase = .inCrew(crew)
+        // Until crews pick their festival (Phase 7), the mock store shows the demo one.
+        let eventId = crew.meta.eventId ?? (store is MockLocationStore ? "demo-fest" : nil)
+        Task { await festivals.activate(eventId: eventId) }
         Task { await saveMyProfile() }
         Task { [store, sharing, isForeground] in try? await store.announcePresence(groupId: crew.groupId, sharing: sharing, foreground: isForeground) }
         finder.attach(store: store, groupId: crew.groupId, myUid: myUid)

@@ -8,6 +8,8 @@ struct CrewMapView: View {
     @State private var controller = MapController()
     @State private var showRoster = false
     @State private var showSchedule = false
+    @State private var showLayers = false
+    @State private var fittedFestivalKey: String?
     @State private var headingUp = false          // false: north is up; true: the map turns to the way you face
     @State private var draft: PinDraft?
     @State private var selectedPin: SelectedPin?
@@ -19,8 +21,12 @@ struct CrewMapView: View {
             .overlay(alignment: .bottomTrailing) { mapButtons }
             .overlay(alignment: .bottom) { bottomPanel }
             .onChange(of: model.navTarget) { _, target in if target != nil { fitRoute() } }
+            .onChange(of: model.festivals.active?.key) { _, _ in fitNewFestival() }
             .fullScreenCover(isPresented: Binding(get: { finderActive }, set: { if !$0 { model.finder.stop() } })) {
                 FindPreciselyView(model: model)
+            }
+            .sheet(isPresented: $showLayers) {
+                FestivalLayersView(model: model, controller: controller).presentationDetents([.medium])
             }
             .sheet(isPresented: $showSchedule) { ScheduleView(model: model).presentationDetents([.medium, .large]) }
             .sheet(item: $draft) { NewPinView(model: model, draft: $0) }
@@ -83,7 +89,12 @@ struct CrewMapView: View {
         if let me = model.myLocation, let target = model.navigation?.coordinate {
             route = [Coordinate(me.coordinate), Coordinate(target)]
         }
-        return MapSnapshot(friends: friends, places: places, route: route, myHeading: model.myHeading)
+        var festival: MapSnapshot.FestivalLayer?
+        if let loaded = model.festivals.active, model.festivals.mode != .off {
+            let base = loaded.festival.manifest.overlay.defaultOpacity ?? 1
+            festival = MapSnapshot.FestivalLayer(loaded: loaded, opacity: base * model.festivals.mode.factor)
+        }
+        return MapSnapshot(friends: friends, places: places, route: route, myHeading: model.myHeading, festival: festival)
     }
 
     // MARK: Overlays
@@ -102,6 +113,13 @@ struct CrewMapView: View {
         VStack(spacing: 12) {
             CompassButton(controller: controller).frame(width: 44, height: 44)
             TrackingButton(controller: controller).frame(width: 44, height: 44)
+            if model.festivals.active != nil {
+                Button { showLayers = true } label: {
+                    Image(systemName: "map.fill").font(.title3).padding(14)
+                        .background(.regularMaterial, in: Circle()).shadow(radius: 2)
+                }
+                .accessibilityLabel("Festival map")
+            }
             Button {
                 headingUp.toggle()
                 controller.setFollow(headingUp: headingUp)
@@ -147,6 +165,15 @@ struct CrewMapView: View {
 }
 
 extension CrewMapView {
+    /// The first time a festival shows, frame it, unless I'm clearly somewhere else (more than 2 km away).
+    fileprivate func fitNewFestival() {
+        guard let loaded = model.festivals.active, fittedFestivalKey != loaded.key else { return }
+        fittedFestivalKey = loaded.key
+        if let me = model.myCoordinate, loaded.festival.distance(from: me) > 2_000 { return }
+        headingUp = false
+        controller.show(loaded.festival.mapRect, edgePadding: UIEdgeInsets(top: 140, left: 20, bottom: 220, right: 20))
+    }
+
     /// Zooms the map so both you and your target are in view.
     fileprivate func fitRoute() {
         guard let me = model.myLocation?.coordinate, let target = model.navigation?.coordinate else { return }

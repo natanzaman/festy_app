@@ -8,6 +8,7 @@ Crew-finder iOS app (SwiftUI, iOS 17+): live friend locations, pins, going/maybe
 - `Tests/FestyCoreTests/FestyCoreTests.swift`: XCTest, one `XCTestCase` class per area.
 - `database.rules.json` + `rules/rules.test.mjs`: Firebase rules, tested against the emulator.
 - `LocationStore` is the storage boundary: `MockLocationStore` (core; simulates friends Ava, Milo, Zoe near 37.7694,-122.4862) and `FirebaseLocationStore` (App). `CrewModel` (`@MainActor @Observable`) owns all app state.
+- The festival picture is `App/Map/FestivalOverlay.swift`, fed by `FestivalStore` (`App/Festival/`); bundles live in `Festivals/` and ship as a folder reference.
 - The map is `App/CrewMapView.swift` (SwiftUI overlays and sheets) around `App/Map/FestyMapView.swift`, an `MKMapView` driven by a `MapSnapshot` (diffed annotations, overlays, camera via `MapController`). The precise finder (`PreciseFinder.swift`, `HeldArrow`, `ScreenAngle`, `DistanceTrend`) is separate work: don't touch it unless a phase says so.
 
 ## Commands

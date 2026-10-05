@@ -72,6 +72,10 @@ struct FestyMapView: UIViewRepresentable {
         private var routeLine: MKPolyline?
         private var cone: ConeAnnotation?
         private var heading: Double?
+        private var festivalOverlay: FestivalOverlay?
+        private var festivalRenderer: FestivalOverlayRenderer?
+        private var festivalAlpha: Double?
+        private var baseMapMuted = false
 
         init(_ parent: FestyMapView) { self.parent = parent }
 
@@ -83,6 +87,7 @@ struct FestyMapView: UIViewRepresentable {
             applyFriends(s.friends, to: map)
             applyPlaces(s.places, to: map)
             applyRoute(s.route, to: map)
+            applyFestival(s.festival, to: map)
             heading = s.myHeading
             applyCone(to: map)
         }
@@ -157,6 +162,46 @@ struct FestyMapView: UIViewRepresentable {
             let line = MKPolyline(coordinates: route.map(\.cl), count: route.count)
             routeLine = line
             map.addOverlay(line)
+        }
+
+        // MARK: Festival overlay
+
+        /// Swaps the overlay only when the festival changes; an opacity change just redraws the one renderer.
+        private func applyFestival(_ layer: MapSnapshot.FestivalLayer?, to map: MKMapView) {
+            guard let layer else {
+                if let festivalOverlay { map.removeOverlay(festivalOverlay) }
+                festivalOverlay = nil; festivalRenderer = nil; festivalAlpha = nil
+                setBaseMapMuted(false, on: map)
+                return
+            }
+            if festivalOverlay?.festivalKey != layer.loaded.key {
+                if let festivalOverlay { map.removeOverlay(festivalOverlay) }
+                let overlay = FestivalOverlay(festival: layer.loaded.festival, key: layer.loaded.key)
+                festivalOverlay = overlay
+                festivalRenderer = FestivalOverlayRenderer(overlay: overlay, image: layer.loaded.image)
+                festivalAlpha = nil
+                // Index 0 keeps the route line and accuracy circles drawn on top of the picture.
+                map.insertOverlay(overlay, at: 0, level: .aboveLabels)
+            }
+            if festivalAlpha != layer.opacity, let renderer = festivalRenderer {
+                festivalAlpha = layer.opacity
+                renderer.alpha = layer.opacity
+                renderer.setNeedsDisplay()
+            }
+            setBaseMapMuted(true, on: map)
+        }
+
+        /// Under the picture, Apple's map goes quiet: muted colours and no points of interest.
+        private func setBaseMapMuted(_ muted: Bool, on map: MKMapView) {
+            guard muted != baseMapMuted else { return }
+            baseMapMuted = muted
+            if muted {
+                let config = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+                config.pointOfInterestFilter = .excludingAll
+                map.preferredConfiguration = config
+            } else {
+                map.preferredConfiguration = MKStandardMapConfiguration()
+            }
         }
 
         // MARK: Heading cone
@@ -239,6 +284,8 @@ struct FestyMapView: UIViewRepresentable {
 
         func mapView(_ map: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             switch overlay {
+            case let festival as FestivalOverlay:
+                return festivalRenderer ?? MKOverlayRenderer(overlay: festival)
             case let circle as MKCircle:
                 let r = MKCircleRenderer(circle: circle)
                 let hex = circleOwner[ObjectIdentifier(circle)].flatMap { friends[$0]?.data.colorHex } ?? "#888888"
