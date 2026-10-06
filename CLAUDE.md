@@ -22,7 +22,7 @@ Crew-finder iOS app (SwiftUI, iOS 17+): live friend locations, pins, going/maybe
 - Deploy rules: `npx --prefix rules firebase deploy --only database --project festy-7f7d8` (needs `firebase login`; don't deploy without being asked)
 
 ## Run headlessly in the simulator (no Firebase, no sign-in, no taps)
-`-mock` forces `MockLocationStore` even when `GoogleService-Info.plist` exists. `-mockCrew` auto-creates "Demo crew" so the map screen opens directly. `-mockFestival <id>` (DEBUG, with `-mockCrew`) gives that crew a festival, e.g. `-mockFestival coachella-2026`; `-debug.showPastFestivals YES` shows past festivals in the onboarding picker. `-mockNow yyyy-MM-ddTHH:mm` (DEBUG, festival-local time) pins the schedule's "now" (the demo festival is in August 2027), e.g. `-mockNow 2027-08-06T20:15`.
+`-mock` forces `MockLocationStore` even when `GoogleService-Info.plist` exists. `-mockCrew` auto-creates "Demo crew" so the map screen opens directly. `-mockFestival <id>` (DEBUG, with `-mockCrew`) gives that crew a festival, e.g. `-mockFestival coachella-2026`; `-debug.showPastFestivals YES` shows past festivals in the onboarding picker. `-mockCrew` also gives the simulated friends schedules (sets from the active festival's lineup) so the Crew view has people. `-mockNow yyyy-MM-ddTHH:mm` (DEBUG, festival-local time) pins the schedule's "now" (the demo festival is in August 2027), e.g. `-mockNow 2027-08-06T20:15`.
 ```
 xcrun simctl boot "iPhone 16" || true
 xcrun simctl install booted build/DerivedData/Build/Products/Debug-iphonesimulator/Festy.app

@@ -149,6 +149,16 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
         lock.withLock { memberPlanFeeds[gid] ?? { let f = Feed<[String: [String: PlanItem]]>([:]); memberPlanFeeds[gid] = f; return f }() }
     }
 
+    /// For demos and tests: puts plans straight onto a simulated friend's schedule (they can't write their own).
+    public func seedMemberPlans(groupId: String, member uid: String, _ plans: [String: PlanItem]) {
+        memberFeed(groupId).mutate { $0[uid, default: [:]].merge(plans) { _, new in new } }
+    }
+
+    /// For demos and tests: puts plans on the shared crew schedule.
+    public func seedCrewPlans(groupId: String, _ plans: [String: PlanItem]) {
+        groupFeed(groupId).mutate { $0.merge(plans) { _, new in new } }
+    }
+
     public func groupPlan(groupId: String) -> AsyncStream<[String: PlanItem]> { groupFeed(groupId).stream() }
     public func memberPlans(groupId: String) -> AsyncStream<[String: [String: PlanItem]]> { memberFeed(groupId).stream() }
 

@@ -27,7 +27,7 @@ struct UserCardView: View {
             .padding(.bottom, 40)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .sheet(isPresented: $showFullSchedule) { ScheduleView(model: model, person: uid) }
+        .sheet(isPresented: $showFullSchedule) { PersonScheduleView(model: model, uid: uid) }
     }
 
     // MARK: Summary (what shows when the card is small)
@@ -95,7 +95,7 @@ struct UserCardView: View {
     }
 
     private var schedule: some View {
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let nowMs = model.nowMs
         let upcoming = PlanTimeline.upcoming(plans: model.memberPlans[uid] ?? [:], owner: uid, from: nowMs, hours: 24, limit: 4)
         return VStack(alignment: .leading, spacing: 10) {
             Text("Next 24 hours").font(.headline)
@@ -114,11 +114,16 @@ struct UserCardView: View {
 
     private func planRow(_ entry: TimelineEntry) -> some View {
         let item = entry.item
-        let start = Date(timeIntervalSince1970: Double(item.startAt) / 1000)
         return HStack(alignment: .top, spacing: 12) {
-            Text(start.formatted(date: .omitted, time: .shortened)).font(.subheadline.monospacedDigit().bold())
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .frame(width: 84, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(model.clock.time(item.startAt)).font(.subheadline.monospacedDigit().bold())
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                // Said only when it isn't today, so "12:00 PM" tomorrow isn't read as today.
+                if model.clock.day(item.startAt) != model.clock.day(model.nowMs) {
+                    Text(model.clock.day(item.startAt)).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 84, alignment: .trailing)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
                 if let place = entry.place { PlaceLabel(model: model, ref: place) }

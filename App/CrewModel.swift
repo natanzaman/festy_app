@@ -171,6 +171,7 @@ final class CrewModel {
                                                          eventId: Self.mockFestivalArgument) {
             // Makes the map reachable with no taps, so the simulator can be driven and screenshotted headlessly.
             enter(crew)
+            Task { await seedMockSchedule(groupId: crew.groupId) }
         } else {
             phase = .needsCrew
         }
@@ -444,6 +445,30 @@ final class CrewModel {
     }
 
     // MARK: Lineup
+
+    /// `-mockCrew` only: gives the simulated friends schedules from the festival's lineup (and Milo a plain plan, plus one shared crew
+    /// plan), so the crew view has people to show. The same sets every launch, spread so some overlap each other and mine.
+    private func seedMockSchedule(groupId: String) async {
+        guard let mock = store as? MockLocationStore else { return }
+        for _ in 0..<60 where festivals.active == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let festival = festivals.active?.festival, !festival.manifest.sets.isEmpty else { return }
+        for (k, friend) in MockLocationStore.defaultFriends.enumerated() {
+            var plans: [String: PlanItem] = [:]
+            for day in festival.lineupDays() {
+                for (i, set) in festival.sets(on: day).enumerated() where (i + k) % 4 == 0 {
+                    plans["seed-\(set.id)"] = festival.planItem(for: set, createdBy: friend.uid)
+                }
+            }
+            if k == 1, let first = festival.lineupDays().first {
+                plans["seed-dinner"] = PlanItem(title: "Dinner at the van", startAt: first.start + 11 * 3_600_000,
+                                                endAt: first.start + 12 * 3_600_000, createdBy: friend.uid)
+            }
+            mock.seedMemberPlans(groupId: groupId, member: friend.uid, plans)
+        }
+        let meet = festival.manifest.startsAt + 30 * 60_000
+        mock.seedCrewPlans(groupId: groupId, ["seed-meet": PlanItem(title: "Meet at the entrance", startAt: meet, endAt: meet + 30 * 60_000,
+                                                                  createdBy: MockLocationStore.defaultFriends[0].uid)])
+    }
 
     /// Times on the schedule screens: the active festival's own zone, else the phone's.
     var clock: FestivalClock { FestivalClock(timeZone: festivals.active?.festival.calendar.timeZone ?? .current) }

@@ -43,22 +43,8 @@ struct LineupGridView: View {
     private func controls(days: [LineupDay], selected: LineupDay?) -> some View {
         VStack(spacing: 4) {
             HStack(spacing: 8) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(days) { day in
-                            let on = day.id == selected?.id
-                            Button { dayStart = day.start } label: {
-                                Text(model.clock.day(day.start + 3_600_000)).font(.subheadline.weight(on ? .bold : .regular))
-                                    .padding(.horizontal, 12).padding(.vertical, 6)
-                                    .background(on ? Color.accentColor : Color.secondary.opacity(0.15), in: Capsule())
-                                    .foregroundStyle(on ? Color.white : Color.primary)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(model.clock.longDay(day.start + 3_600_000))
-                        }
-                    }
-                    .padding(.horizontal)
-                }
+                DayChips(days: days.map { .init(id: $0.start, label: model.clock.day($0.start + 3_600_000), spoken: model.clock.longDay($0.start + 3_600_000)) },
+                         selected: selected?.start) { dayStart = $0 }
                 Button { flipped.toggle() } label: {
                     Image(systemName: "arrow.left.arrow.right.square").font(.title3)
                 }
@@ -101,65 +87,19 @@ struct LineupGridView: View {
     private func grid(_ layout: LineupLayout) -> some View {
         let g = Geometry(layout: layout, flipped: flipped, pointsPerHour: pointsPerHour,
                          rowThickness: flipped ? flippedRowThickness : rowThickness)
-        let leftWidth = flipped ? flippedTimeHeaderWidth : stageHeaderLength
-        let topHeight = flipped ? flippedHeaderHeight : timeHeaderLength
         let now = model.nowMs
-        return GeometryReader { viewport in
-            ScrollViewReader { proxy in
-                ScrollView([.horizontal, .vertical]) {
-                    ZStack(alignment: .topLeading) {
-                        // The scroll anchors sit in layout (not offset) so `scrollTo` can find them.
-                        Color.clear.frame(width: 1, height: 1).id("origin")
-                        nowAnchor(g, now: now)
-                        content(g, now: now).padding(.leading, leftWidth).padding(.top, topHeight)
-                        // Headers are drawn last and held to the edge of the scroll view while the grid moves under them.
-                        leftHeader(g).frame(width: leftWidth, height: g.size.height, alignment: .topLeading)
-                            .padding(.top, topHeight)
-                            .visualEffect { view, proxy in view.offset(x: max(0, -proxy.frame(in: .scrollView).minX)) }
-                        topHeader(g).frame(width: g.size.width, height: topHeight, alignment: .topLeading)
-                            .background(Color(.systemBackground))
-                            .padding(.leading, leftWidth)
-                            .visualEffect { view, proxy in view.offset(y: max(0, -proxy.frame(in: .scrollView).minY)) }
-                        Rectangle().fill(Color(.systemBackground)).frame(width: leftWidth, height: topHeight)
-                            .visualEffect { view, proxy in
-                                let f = proxy.frame(in: .scrollView)
-                                return view.offset(x: max(0, -f.minX), y: max(0, -f.minY))
-                            }
-                    }
-                    // At least as big as the screen, so a short grid sits at the top instead of floating in the middle.
-                    .frame(width: max(leftWidth + g.size.width, viewport.size.width),
-                           height: max(topHeight + g.size.height, viewport.size.height), alignment: .topLeading)
-                }
-                .onAppear { scrollToNow(proxy, layout: layout, now: now) }
-                .onChange(of: layout.day.id) { _, _ in scrollToNow(proxy, layout: layout, now: now) }
-                .onChange(of: flipped) { _, _ in scrollToNow(proxy, layout: layout, now: now) }
-            }
-        }
-        .id("\(layout.day.id)-\(flipped)")      // a fresh scroll position per day and orientation
-    }
-
-    private func nowAnchor(_ g: Geometry, now: Int64) -> some View {
-        let at = g.along(now)
-        return Group {
-            if g.layout.day.contains(now), now >= g.layout.start, now <= g.layout.end {
-                if g.flipped {
-                    VStack(spacing: 0) { Color.clear.frame(width: 1, height: max(0, at - 60)); Color.clear.frame(width: 1, height: 1).id("now-anchor") }
-                } else {
-                    HStack(spacing: 0) { Color.clear.frame(width: max(0, at - 60), height: 1); Color.clear.frame(width: 1, height: 1).id("now-anchor") }
-                }
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func scrollToNow(_ proxy: ScrollViewProxy, layout: LineupLayout, now: Int64) {
-        DispatchQueue.main.async {
-            if layout.day.contains(now), now >= layout.start, now <= layout.end {
-                proxy.scrollTo("now-anchor", anchor: .topLeading)
-            } else {
-                proxy.scrollTo("origin", anchor: .topLeading)
-            }
-        }
+        let nowInside = layout.day.contains(now) && now >= layout.start && now <= layout.end
+        let nowAt = max(0, g.along(now) - 60)
+        return StickyScrollGrid(
+            contentSize: g.size,
+            leftWidth: flipped ? flippedTimeHeaderWidth : stageHeaderLength,
+            topHeight: flipped ? flippedHeaderHeight : timeHeaderLength,
+            anchor: nowInside ? (flipped ? CGPoint(x: 0, y: nowAt) : CGPoint(x: nowAt, y: 0)) : nil,
+            resetKey: "\(layout.day.id)-\(flipped)",
+            content: { content(g, now: now) },
+            left: { leftHeader(g) },
+            top: { topHeader(g) }
+        )
     }
 
     /// Hour labels across the top, or stage names across the top when flipped.

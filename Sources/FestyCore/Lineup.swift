@@ -9,6 +9,16 @@ public struct LineupDay: Equatable, Sendable, Identifiable {
 
     public init(start: Int64, end: Int64) { self.start = start; self.end = end }
     public func contains(_ ms: Int64) -> Bool { ms >= start && ms < end }
+
+    /// The day (in the calendar's time zone) a moment belongs to, even when nothing is planned that day.
+    public static func containing(_ ms: Int64, calendar cal: Calendar, dayStartHour: Int = 6) -> LineupDay {
+        let date = Date(timeIntervalSince1970: Double(ms) / 1000)
+        let shifted = cal.date(byAdding: .hour, value: -dayStartHour, to: date) ?? date
+        let midnight = cal.startOfDay(for: shifted)
+        let start = cal.date(bySettingHour: dayStartHour, minute: 0, second: 0, of: midnight) ?? midnight
+        let next = cal.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        return LineupDay(start: Int64(start.timeIntervalSince1970 * 1000), end: Int64(next.timeIntervalSince1970 * 1000))
+    }
 }
 
 /// Side-by-side layout for overlapping blocks (Google Calendar style): each block gets a lane inside its cluster of
@@ -94,13 +104,7 @@ extension Festival {
 
     /// The festival day a moment belongs to (it may have no sets).
     public func dayStart(of ms: Int64, dayStartHour: Int = 6) -> LineupDay {
-        let cal = calendar
-        let date = Date(timeIntervalSince1970: Double(ms) / 1000)
-        let shifted = cal.date(byAdding: .hour, value: -dayStartHour, to: date) ?? date
-        let midnight = cal.startOfDay(for: shifted)
-        let start = cal.date(bySettingHour: dayStartHour, minute: 0, second: 0, of: midnight) ?? midnight
-        let next = cal.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
-        return LineupDay(start: Int64(start.timeIntervalSince1970 * 1000), end: Int64(next.timeIntervalSince1970 * 1000))
+        LineupDay.containing(ms, calendar: calendar, dayStartHour: dayStartHour)
     }
 
     public func sets(on day: LineupDay) -> [FestivalSet] {
