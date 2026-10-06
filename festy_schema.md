@@ -170,15 +170,17 @@ Crew plans and personal plans share one item shape, and both are visible to the 
 | startAt | number | |
 | endAt | number, optional | |
 | targetRef | string, optional | Where: a `pin:` or `poi:` ref, so the item shows on the map |
-| setId | string, optional | Phase 3: a lineup set, which fills in the time and stage |
+| setId | string, optional | A lineup set of the festival named in `targetRef` (`^[A-Za-z0-9_-]{1,40}$`); set ids are unique only inside one festival, so a set is identified by the festival id in `targetRef` plus `setId` |
 | createdBy | string | uid |
 | updatedAt | number | Server timestamp |
 
-The app merges both lists into one crew timeline. Picking a set from the lineup can also create a "going" intent on that stage.
+The app merges both lists into one crew timeline.
+
+**Adding a set from the lineup** writes a normal personal plan: `title` is the artist, `startAt`/`endAt` are copied from the set, `targetRef` is the stage (`poi:$eventId:$poiId`) and `setId` is the set. When the set still resolves in the active festival, the app draws the set's live times, so a corrected bundle fixes everyone's schedule without rewriting plans; otherwise it falls back to the plan's own copy. Adding a set does **not** create a "going" intent on the stage: an intent for a set days away would go stale, and removing the set would not undo it.
 
 ## Festival data (phase 3)
 
-**Venue data ships as festival bundles, not as database nodes.** A bundle is a folder (`festival.json`, one map image, icon PNGs) that is copied into the app, or later downloaded; see section 4 of `plan.md` for the format. It holds the map image and how it is placed on the ground, the kinds of place (stages, water, toilets, medical, food, entrances), every venue with its position and icon, and optionally the set times. Adding a festival is a data drop, not a code change, and the app validates every bundle in `swift test`.
+**Venue data ships as festival bundles, not as database nodes.** A bundle is a folder (`festival.json`, one map image, icon PNGs) that is copied into the app, or later downloaded; see section 4 of `plan.md` for the format. It holds the map image and how it is placed on the ground, the kinds of place (stages, water, toilets, medical, food, entrances), every venue with its position and icon, and optionally the set times (`sets`: `id`, `artist`, `poiId`, `startAt`, `endAt`, plus optional `genre` up to 40 characters, `blurb` up to 280 and `image`, a path inside the bundle such as `artists/<id>.jpg`; the artist name is also the plan title, so it is capped at 80 characters). Adding a festival is a data drop, not a code change, and the app validates every bundle in `swift test`.
 
 The database keeps only what the crew shares about those venues:
 

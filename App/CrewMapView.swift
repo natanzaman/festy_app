@@ -28,7 +28,9 @@ struct CrewMapView: View {
             .sheet(isPresented: $showLayers) {
                 FestivalLayersView(model: model, controller: controller).presentationDetents([.medium])
             }
-            .sheet(isPresented: $showSchedule) { ScheduleView(model: model).presentationDetents([.medium, .large]) }
+            .sheet(isPresented: $showSchedule) {
+                ScheduleHubView(model: model, onShowOnMap: showOnMap).presentationDetents([.large])
+            }
             .sheet(item: $draft) { NewPinView(model: model, draft: $0) }
             .sheet(item: $selectedPlace) { PlaceDetailView(model: model, ref: $0.ref) }
             .sheet(item: $selectedMember) { member in
@@ -38,6 +40,16 @@ struct CrewMapView: View {
                     .presentationBackgroundInteraction(.enabled(upThrough: .height(UserCardView.summaryHeight)))
             }
             .sheet(isPresented: $showRoster) { rosterSheet }
+    }
+
+    /// Closes the schedule, then shows a stage on the map and opens its details.
+    private func showOnMap(_ ref: PlaceRef) {
+        showSchedule = false
+        guard let place = model.place(ref) else { return }
+        let rect = MKCoordinateRegion(center: place.coordinate, latitudinalMeters: 500, longitudinalMeters: 500).mapRect
+        controller.show(rect, edgePadding: UIEdgeInsets(top: 140, left: 20, bottom: 320, right: 20))
+        // A sheet can't be presented while another is still leaving.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { selectedPlace = SelectedPlace(ref: ref) }
     }
 
     private var finderActive: Bool {

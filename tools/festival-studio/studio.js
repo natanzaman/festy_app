@@ -1,4 +1,4 @@
-// Festival Studio, step 8b: the placement UI (Meta and Control points tabs).
+// Festival Studio, step 8b: the placement UI (Meta and Control points tabs). The Lineup tab (lineup-tab.js) imports set times.
 // Two Leaflet panes (the festival image in L.CRS.Simple, the real ground), control points, model fit with leave-one-out
 // error, a live mesh preview, and the street check. Step 8c adds the Kinds, POIs and Validate tabs (kinds.js, pois.js,
 // export.js), which talk to this file through the `ctx` object near the bottom.
@@ -11,6 +11,7 @@ import {
 import { initKinds } from './kinds.js';
 import { initPois } from './pois.js';
 import { initExport } from './export.js';
+import { initLineup } from './lineup-tab.js';
 
 const $ = (id) => document.getElementById(id);
 const L = globalThis.L;
@@ -836,6 +837,7 @@ const ctx = {
 const kindsTab = initKinds(ctx);
 const poisTab = initPois(ctx);
 ctx.poisTab = poisTab;
+const lineupTab = initLineup(ctx);
 const exportTab = initExport(ctx);
 
 async function start() {
@@ -861,6 +863,6 @@ globalThis.festyStudio = {
   get state() { return state; },
   get analysis() { return analysis; },
   get mesh() { return mesh; },
-  ctx, kindsTab, poisTab, exportTab, streets, imageMap, groundMap, groundPosition, addPoint, deletePoint, loadImageFile, recompute, resetSession, save,
+  ctx, kindsTab, poisTab, lineupTab, exportTab, streets, imageMap, groundMap, groundPosition, addPoint, deletePoint, loadImageFile, recompute, resetSession, save,
   get markers() { return markers; },
 };

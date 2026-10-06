@@ -24,9 +24,11 @@ Studio is plain ES modules with no build step. Libraries come from CDNs: Leaflet
 | `streets.js` | Overpass fetch (debounced, cached), street lines, intersections and snapping. |
 | `mesh-layer.js`, `mesh-plan.js` | `MeshImageLayer` (live warped preview) and the street-line layer; the pure triangle maths. |
 | `meta.js` | Slug, time zone and lat,lng helpers. |
+| `lineup.js`, `lineup-tab.js` | The Lineup tab: import set times from a CSV (`artist, stage, start, end`, then optional `genre, blurb, image`; festival-local times; a stage-name mapping step; ids made for you), copy the sets back out as CSV, replace or add to the existing ones. `lineup.js` is pure. Studio does not write artist photos: put them in `artists/` by hand. |
 | `georef.test.mjs` | Checks `georef.js` against `Tests/Fixtures/georef-cases.json`, the same frozen numbers the Swift tests use, so the two can't drift. |
 | `studio.test.mjs` | The pure parts of the UI: meta helpers, mesh plan, streets parsing, snapping and the fetch service. |
-| `validate.test.mjs` | Validates the bundled demos and mutates them to trigger each error kind. |
+| `validate.test.mjs` | Validates the bundled demos and mutates them to trigger each error kind (including the set rules). |
+| `lineup.test.mjs` | CSV parsing, time formats, stage matching, set ids, the import errors, the CSV round trip. |
 
 ## Tests
 

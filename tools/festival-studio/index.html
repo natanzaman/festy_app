@@ -144,6 +144,7 @@
       <button data-tab="points">Control points</button>
       <button data-tab="kinds">Kinds</button>
       <button data-tab="pois">POIs</button>
+      <button data-tab="lineup">Lineup</button>
       <button data-tab="validate">Export</button>
     </nav>
 
@@ -227,6 +228,26 @@
       </table>
       <p class="tip" id="pois-empty">No POIs yet.</p>
       <p class="tip">✂ gives one POI its own icon (a drag box). ⌖× clears a surveyed position. To survey a POI, right-click its dot on the ground map and drag it to the true spot.</p>
+    </div>
+
+    <div class="tab" id="tab-lineup">
+      <p class="tip">Import the set times as a CSV: <code>artist, stage, start, end</code>, then optional <code>genre, blurb, image</code>. Times are the festival's local time (set the time zone on the Meta tab). An end time with no date ends the same day, or the next one if it would be before the start. Stages are matched to stage POIs by name.</p>
+      <div class="row"><button id="lineup-file-btn" type="button">Choose CSV file…</button><button id="lineup-sample" class="small" type="button">Paste example</button></div>
+      <input id="lineup-file" type="file" accept=".csv,text/csv,text/plain" class="hidden">
+      <textarea id="lineup-text" rows="6" spellcheck="false" placeholder="artist,stage,start,end,genre,blurb&#10;Velvet Foxes,Lands End,2027-08-06 20:00,2027-08-06 21:15,Indie,A made-up act" style="width:100%;margin-top:8px;font:12px/1.4 ui-monospace,monospace"></textarea>
+      <div id="lineup-columns" class="credit"></div>
+      <div id="lineup-map" class="hidden"><h3>Stages in the file that match no stage</h3><div id="lineup-map-rows"></div></div>
+      <h3>Preview <span id="lineup-counts" class="dim"></span></h3>
+      <p class="tip" id="lineup-empty">Paste or choose a CSV to see what would be imported.</p>
+      <table class="hidden" id="lineup-table">
+        <thead><tr><th>Line</th><th>Artist</th><th>Stage</th><th>Start</th><th>End</th><th></th></tr></thead>
+        <tbody id="lineup-body"></tbody>
+      </table>
+      <div class="row" style="margin-top:8px"><label class="row"><input type="radio" name="lineup-mode" value="replace" checked> Replace all sets</label><label class="row"><input type="radio" name="lineup-mode" value="add"> Add to the existing ones</label></div>
+      <div class="row" style="margin-top:6px"><button id="lineup-import" type="button">Import</button><span id="lineup-status" class="dim"></span></div>
+      <h3>Sets in this bundle <span id="lineup-total" class="dim"></span></h3>
+      <div class="row"><button id="lineup-copy" class="small" type="button">Copy as CSV</button><button id="lineup-clear" class="small" type="button">Remove all sets</button></div>
+      <p class="tip" style="margin-top:6px">Artist photos: Studio does not write them. Put the pictures in an <code>artists/</code> folder inside the bundle and give the CSV an <code>image</code> column such as <code>artists/velvet-foxes.jpg</code>.</p>
     </div>
 
     <div class="tab" id="tab-validate">

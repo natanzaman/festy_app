@@ -244,6 +244,51 @@ indirect enum J {
     }
 }
 
+// MARK: - Lineup
+
+/// Made-up acts on the three stages for 6 to 8 August 2027 (Pacific time). Hand-set slots keep the output deterministic, and
+/// the three stages' slots are staggered on purpose so sets on different stages overlap. A few run past midnight.
+func demoSets() -> [J] {
+    let adjectives = ["Velvet", "Neon", "Paper", "Golden", "Hollow", "Electric", "Quiet", "Midnight"]
+    let nouns = ["Foxes", "Harbor", "Parade", "Static", "Orchard", "Comets", "Lantern", "Weather", "Garden"]
+    let genres = ["Indie", "Electronic", "Folk", "Funk", "Dream pop", "Soul"]
+    let blurbs = ["A made-up act for testing the lineup.", "Not a real band; the set times are sample data.",
+                  "Sample artist card: genre, a line about the act, and a photo when one is supplied."]
+    // (hour, minute, minutes long)
+    let slots: [(stage: String, code: String, times: [(Int, Int, Int)])] = [
+        ("main-stage", "main", [(13, 0, 60), (14, 45, 60), (16, 30, 60), (18, 15, 75), (20, 15, 75), (22, 15, 75)]),
+        ("sutro", "sut", [(12, 30, 45), (13, 45, 60), (15, 15, 60), (16, 45, 60), (18, 30, 60), (20, 0, 75)]),
+        ("twin-peaks", "twin", [(12, 0, 45), (13, 15, 45), (14, 30, 45), (16, 0, 60), (17, 30, 60), (19, 0, 60)]),
+    ]
+    // After midnight, still part of the night before.
+    let late: [(stage: String, code: String, day: Int, hour: Int, minute: Int, minutes: Int)] = [
+        ("main-stage", "main", 7, 0, 15, 75), ("twin-peaks", "twin", 7, 0, 30, 60), ("main-stage", "main", 8, 0, 15, 75),
+    ]
+    func end(_ start: Int64, _ minutes: Int) -> Int64 { start + Int64(minutes) * 60_000 }
+    func pad(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
+    var specs: [(id: String, stage: String, start: Int64, end: Int64)] = []
+    for day in 6...8 {
+        for stage in slots {
+            for (h, m, len) in stage.times {
+                let start = ms(2027, 8, day, h, m)
+                specs.append(("\(stage.code)-\(pad(day))\(pad(h))\(pad(m))", stage.stage, start, end(start, len)))
+            }
+        }
+    }
+    for l in late {
+        let start = ms(2027, 8, l.day, l.hour, l.minute)
+        specs.append(("\(l.code)-\(pad(l.day))\(pad(l.hour))\(pad(l.minute))", l.stage, start, end(start, l.minutes)))
+    }
+    specs.sort { ($0.start, $0.stage) < ($1.start, $1.stage) }
+    return specs.enumerated().map { i, spec in
+        var fields: [(String, J)] = [("id", .str(spec.id)), ("artist", .str("\(adjectives[i % adjectives.count]) \(nouns[i % nouns.count])")),
+                                     ("poiId", .str(spec.stage)), ("startAt", .int(spec.start)), ("endAt", .int(spec.end))]
+        if i % 3 != 2 { fields.append(("genre", .str(genres[i % genres.count]))) }
+        if i % 5 == 0 { fields.append(("blurb", .str(blurbs[(i / 5) % blurbs.count]))) }
+        return .obj(fields)
+    }
+}
+
 // MARK: - Bundles
 
 struct ControlSpec { let id: String; let x: Double; let y: Double; let note: String }
@@ -289,7 +334,7 @@ func writeBundle(id: String, name: String, version: Int, model: String, mapImage
         ("startsAt", .int(ms(2027, 8, 6, 11, 0))), ("endsAt", .int(ms(2027, 8, 8, 23, 30))),
         ("overlay", .obj([("image", .str("map.png")), ("pixelWidth", .int(Int64(width))), ("pixelHeight", .int(Int64(height))),
                           ("model", .str(model)), ("defaultOpacity", .num(0.9)), ("controlPoints", .arr(cps))])),
-        ("kinds", .arr(kindJSON)), ("pois", .arr(poiJSON)), ("sets", .arr([])),
+        ("kinds", .arr(kindJSON)), ("pois", .arr(poiJSON)), ("sets", .arr(demoSets())),
     ])
     try (manifest.write() + "\n").write(to: dir.appendingPathComponent("festival.json"), atomically: true, encoding: .utf8)
     return truthByPoi

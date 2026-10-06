@@ -103,10 +103,26 @@ export function validate(m, files) {
   });
 
   // Sets
-  const poiIds = new Set((m.pois ?? []).map((p) => p.id));
+  const poiKinds = new Map();
+  (m.pois ?? []).forEach((p) => { if (!poiKinds.has(p.id)) poiKinds.set(p.id, p.kind); });
   (m.sets ?? []).forEach((s, i) => {
-    if (!poiIds.has(s.poiId)) error(`sets[${i}].poiId`, `set "${s.id}" points at missing POI "${s.poiId}"`);
+    const path = `sets[${i}]`;
+    if (poiKinds.has(s.poiId)) {
+      if (poiKinds.get(s.poiId) !== 'stage') warn(`${path}.poiId`, `set "${s.id}" is at "${s.poiId}", which is not a stage`);
+    } else {
+      error(`${path}.poiId`, `set "${s.id}" points at missing POI "${s.poiId}"`);
+    }
+    const artist = String(s.artist ?? '').trim();
+    if (artist === '') error(`${path}.artist`, `set "${s.id}" has no artist name`);
+    // The artist becomes the title of a schedule entry, and plan titles are capped at 80 characters.
+    if ([...artist].length > 80) error(`${path}.artist`, 'artist names can be at most 80 characters (they become the plan title)');
+    if (s.endAt <= s.startAt) error(`${path}.endAt`, `set "${s.id}" must end after it starts`);
+    else if (s.startAt < m.startsAt || s.endAt > m.endsAt) warn(`${path}.startAt`, `set "${s.id}" is outside the festival dates`);
+    if (s.genre != null && [...s.genre].length > 40) error(`${path}.genre`, 'genre can be at most 40 characters');
+    if (s.blurb != null && [...s.blurb].length > 280) error(`${path}.blurb`, 'blurb can be at most 280 characters');
+    if (s.image != null) checkFile(s.image, `${path}.image`, files, error);
   });
+  duplicates((m.sets ?? []).map((s) => s.id), 'set', 'sets');
 
   // Georeference
   const georef = fitOverlay(m, error);

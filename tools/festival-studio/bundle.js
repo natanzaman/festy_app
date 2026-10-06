@@ -111,11 +111,16 @@ export function validateState(state, { imageLoaded, imageName = 'map.jpg', icons
   const manifest = buildManifest(state, { imageName, scale, icons });
   if (pre.length > 0) return { manifest, issues: pre, georef: null, plan: { imageName, scale } };
   const size = exportSize(state.image.width, state.image.height, scale);
-  const present = new Set([imageName, ...[...icons.kinds].map(kindIconPath), ...[...icons.pois].map(poiIconPath)]);
+  // Studio never writes artist photos, so a set's image counts as present (the user copies the files in) with one warning.
+  const setImages = [...new Set((manifest.sets ?? []).map((s) => s.image).filter(Boolean))];
+  const present = new Set([imageName, ...[...icons.kinds].map(kindIconPath), ...[...icons.pois].map(poiIconPath), ...setImages]);
   const { issues, georef } = validate(manifest, {
     exists: (p) => present.has(p),
     imageSize: (p) => (p === imageName ? size : null),
   });
+  if (setImages.length > 0) {
+    issues.push({ severity: 'warning', path: 'sets', message: `${setImages.length} artist photo${setImages.length === 1 ? ' is' : 's are'} named in the sets but Studio does not write them: make sure they are in the bundle folder (for example artists/)` });
+  }
   return { manifest, issues, georef, plan: { imageName, scale, imageSize: size } };
 }
 

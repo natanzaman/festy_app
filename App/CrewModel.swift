@@ -74,6 +74,7 @@ final class CrewModel {
     private var pinsTask: Task<Void, Never>?
     private var intentsTask: Task<Void, Never>?
     private var planTasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var addingSets: Set<String> = []
     private var profileTasks: [String: Task<Void, Never>] = [:]
     private var heartbeat: Task<Void, Never>?
     private var lastPublishMs: Int64 = 0
@@ -431,14 +432,71 @@ final class CrewModel {
     func savePlan(title: String, start: Date, end: Date?, place: PlaceRef?, mine: Bool, editing: TimelineEntry?) async {
         guard let gid = groupId else { return }
         await run { [self] in
+            // A plan added from the lineup keeps its set id when it is edited, or it would stop being a set.
             let item = PlanItem(title: title, startAt: Self.ms(start), endAt: end.map(Self.ms),
-                                targetRef: place?.string, createdBy: editing?.item.createdBy ?? myUid)
+                                targetRef: place?.string, setId: editing?.item.setId, createdBy: editing?.item.createdBy ?? myUid)
             _ = try await store.savePlan(item, id: editing?.itemId, mine: editing.map { $0.owner != .crew } ?? mine, groupId: gid)
-            // Planning to be somewhere yourself means you're going there.
-            if mine, let place, myStatus(for: place) == nil {
+            // Planning to be somewhere yourself means you're going there (a lineup set is left out: that would go stale).
+            if mine, editing?.item.setId == nil, let place, myStatus(for: place) == nil {
                 try? await store.setIntent(groupId: gid, ref: place.string, status: .going, etaAt: nil)
             }
         }
+    }
+
+    // MARK: Lineup
+
+    /// Times on the schedule screens: the active festival's own zone, else the phone's.
+    var clock: FestivalClock { FestivalClock(timeZone: festivals.active?.festival.calendar.timeZone ?? .current) }
+
+    @ObservationIgnored private static let launchMs = Int64(Date().timeIntervalSince1970 * 1000)
+
+    /// "Now" for the schedule screens. DEBUG: `-mockNow yyyy-MM-ddTHH:mm` (in the festival's zone) pins it to that moment, still ticking,
+    /// because the demo festival is in the future.
+    var nowMs: Int64 {
+        let real = Self.ms(Date())
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-mockNow"), args.indices.contains(i + 1) {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
+            formatter.timeZone = clock.timeZone
+            if let date = formatter.date(from: args[i + 1]) { return Self.ms(date) + (real - Self.launchMs) }
+        }
+        #endif
+        return real
+    }
+
+    /// My own schedule entry for a lineup set, if I added it.
+    func mySetEntry(for set: FestivalSet) -> TimelineEntry? {
+        guard let festival = festivals.active?.festival else { return nil }
+        return PlanTimeline.merge(crew: [:], members: [myUid: memberPlans[myUid] ?? [:]]).first { festival.set(forPlan: $0.item)?.id == set.id }
+    }
+
+    func isOnMySchedule(_ set: FestivalSet) -> Bool { mySetEntry(for: set) != nil }
+
+    /// The other crew members who have a lineup set on their schedule, by uid.
+    func crewHaving(_ set: FestivalSet) -> [String] {
+        guard let festival = festivals.active?.festival else { return [] }
+        return memberPlans.compactMap { uid, plans in
+            uid != myUid && plans.values.contains { festival.set(forPlan: $0)?.id == set.id } ? uid : nil
+        }
+        .sorted { (profiles[$0]?.displayName ?? "", $0) < (profiles[$1]?.displayName ?? "", $1) }
+    }
+
+    func addSet(_ set: FestivalSet) async {
+        guard let gid = groupId, let festival = festivals.active?.festival, !isOnMySchedule(set), addingSets.insert(set.id).inserted else { return }
+        defer { addingSets.remove(set.id) }
+        await run { [self] in _ = try await store.savePlan(festival.planItem(for: set, createdBy: myUid), id: nil, mine: true, groupId: gid) }
+    }
+
+    func removeSet(_ set: FestivalSet) async {
+        if let entry = mySetEntry(for: set) { await deletePlan(entry) }
+    }
+
+    /// Adds the set, or takes it off my schedule when it is already there.
+    func toggleSet(_ set: FestivalSet) async {
+        if isOnMySchedule(set) { await removeSet(set) } else { await addSet(set) }
     }
 
     func deletePlan(_ entry: TimelineEntry) async {

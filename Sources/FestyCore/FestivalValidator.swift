@@ -99,10 +99,27 @@ public enum FestivalValidator {
         }
 
         // Sets
-        let poiIds = Set(m.pois.map(\.id))
-        for (i, s) in m.sets.enumerated() where !poiIds.contains(s.poiId) {
-            error("sets[\(i)].poiId", "set \"\(s.id)\" points at missing POI \"\(s.poiId)\"")
+        let poiKinds = Dictionary(m.pois.map { ($0.id, $0.kind) }, uniquingKeysWith: { first, _ in first })
+        for (i, s) in m.sets.enumerated() {
+            let path = "sets[\(i)]"
+            if let kind = poiKinds[s.poiId] {
+                if kind != "stage" { warn("\(path).poiId", "set \"\(s.id)\" is at \"\(s.poiId)\", which is not a stage") }
+            } else {
+                error("\(path).poiId", "set \"\(s.id)\" points at missing POI \"\(s.poiId)\"")
+            }
+            let artist = s.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+            if artist.isEmpty { error("\(path).artist", "set \"\(s.id)\" has no artist name") }
+            // The artist becomes the title of a schedule entry, and plan titles are capped at 80 characters.
+            if artist.count > 80 { error("\(path).artist", "artist names can be at most 80 characters (they become the plan title)") }
+            if s.endAt <= s.startAt { error("\(path).endAt", "set \"\(s.id)\" must end after it starts") }
+            else if s.startAt < m.startsAt || s.endAt > m.endsAt {
+                warn("\(path).startAt", "set \"\(s.id)\" is outside the festival dates")
+            }
+            if let genre = s.genre, genre.count > 40 { error("\(path).genre", "genre can be at most 40 characters") }
+            if let blurb = s.blurb, blurb.count > 280 { error("\(path).blurb", "blurb can be at most 280 characters") }
+            if let image = s.image { checkFile(image, "\(path).image", directory, error: error) }
         }
+        duplicates(m.sets.map(\.id), "set", "sets")
 
         // Georeference
         let georef = fit(m, report: error)

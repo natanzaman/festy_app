@@ -1,53 +1,74 @@
 import SwiftUI
 import FestyCore
 
-/// The crew timeline: the shared crew plan and everyone's own plans in one list, soonest first.
+/// The crew timeline in its own sheet: used for one person's full schedule (from their card) and as the list view.
 struct ScheduleView: View {
     let model: CrewModel
     /// When set, shows only this person's own plans (their "full schedule"), not the whole crew's timeline.
     var person: String?
     @Environment(\.dismiss) private var dismiss
     @State private var editor: PlanEditorTarget?
+    @State private var openSet: FestivalSet?
 
     var body: some View {
         NavigationStack {
-            let entries = person.map { PlanTimeline.merge(crew: [:], members: [$0: model.memberPlans[$0] ?? [:]]) } ?? model.timeline
-            let days = PlanTimeline.byDay(entries)
-            Group {
-                if days.isEmpty {
-                    ContentUnavailableView("No plans yet", systemImage: "calendar",
-                                           description: Text(person == nil ? "Add what the crew is doing, or what you're up to." : "Nothing planned yet."))
-                } else {
-                    List {
-                        ForEach(days, id: \.day) { day in
-                            Section(day.day.formatted(.dateTime.weekday(.wide).month().day())) {
-                                ForEach(day.entries) { entry in
-                                    row(entry)
-                                        .contentShape(Rectangle())
-                                        .onTapGesture { if model.canEdit(entry) { editor = PlanEditorTarget(entry: entry) } }
-                                        .swipeActions {
-                                            if model.canEdit(entry) {
-                                                Button("Delete", role: .destructive) { Task { await model.deletePlan(entry) } }
-                                            }
+            ScheduleListBody(model: model, person: person, edit: { editor = PlanEditorTarget(entry: $0) }, openSet: { openSet = $0 })
+                .navigationTitle(person.map { $0 == model.myUid ? "Your schedule" : "\(model.profiles[$0]?.displayName ?? "Their")’s schedule" } ?? "Schedule")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                    if person == nil || person == model.myUid {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button { editor = PlanEditorTarget(entry: nil) } label: { Image(systemName: "plus") }
+                        }
+                    }
+                }
+                .sheet(item: $editor) { PlanEditorView(model: model, editing: $0.entry) }
+                .sheet(item: $openSet) { SetCardView(model: model, initial: $0) }
+        }
+    }
+}
+
+/// The flat list of plans, one section per day, soonest first. The container decides what tapping a row does.
+struct ScheduleListBody: View {
+    let model: CrewModel
+    var person: String?
+    /// A plan of mine or the crew's was tapped: open the editor.
+    let edit: (TimelineEntry) -> Void
+    /// A plan that came from the lineup was tapped: open its set card.
+    let openSet: (FestivalSet) -> Void
+
+    var body: some View {
+        let entries = person.map { PlanTimeline.merge(crew: [:], members: [$0: model.memberPlans[$0] ?? [:]]) } ?? model.timeline
+        let days = PlanTimeline.byDay(entries, calendar: model.clock.calendar)
+        Group {
+            if days.isEmpty {
+                ContentUnavailableView("No plans yet", systemImage: "calendar",
+                                       description: Text(person == nil ? "Add what the crew is doing, or what you're up to." : "Nothing planned yet."))
+            } else {
+                List {
+                    ForEach(days, id: \.day) { day in
+                        Section(model.clock.longDay(Int64(day.day.timeIntervalSince1970 * 1000) + 3_600_000)) {
+                            ForEach(day.entries) { entry in
+                                row(entry)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { tapped(entry) }
+                                    .swipeActions {
+                                        if model.canEdit(entry) {
+                                            Button("Delete", role: .destructive) { Task { await model.deletePlan(entry) } }
                                         }
-                                }
+                                    }
                             }
                         }
                     }
                 }
             }
-            .navigationTitle(person.map { $0 == model.myUid ? "Your schedule" : "\(model.profiles[$0]?.displayName ?? "Their")’s schedule" } ?? "Schedule")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                if person == nil || person == model.myUid {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { editor = PlanEditorTarget(entry: nil) } label: { Image(systemName: "plus") }
-                    }
-                }
-            }
-            .sheet(item: $editor) { PlanEditorView(model: model, editing: $0.entry) }
         }
+    }
+
+    private func tapped(_ entry: TimelineEntry) {
+        if let set = model.festivals.active?.festival.set(forPlan: entry.item) { openSet(set) }
+        else if model.canEdit(entry) { edit(entry) }
     }
 
     private func row(_ entry: TimelineEntry) -> some View {
@@ -72,9 +93,7 @@ struct ScheduleView: View {
         .opacity(past ? 0.45 : 1)
     }
 
-    private func time(_ ms: Int64) -> String {
-        Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .omitted, time: .shortened)
-    }
+    private func time(_ ms: Int64) -> String { model.clock.time(ms) }
 }
 
 struct PlanEditorTarget: Identifiable {

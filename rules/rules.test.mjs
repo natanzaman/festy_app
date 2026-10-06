@@ -275,10 +275,19 @@ test('crew plan: any member adds and edits, authors cannot be forged or changed,
 
 test('plans: values are validated', async () => {
   await join('bob', CODE);
-  for (const bad of [{ title: '' }, { title: 'x'.repeat(81) }, { startAt: 'soon' }, { endAt: 1 }, { targetRef: 'https://evil' }, { updatedAt: 5 }, { extra: 1 }]) {
+  for (const bad of [{ title: '' }, { title: 'x'.repeat(81) }, { startAt: 'soon' }, { endAt: 1 }, { targetRef: 'https://evil' }, { updatedAt: 5 }, { extra: 1 },
+                     { setId: 'has space' }, { setId: 'dots.are.out' }, { setId: 'x'.repeat(41) }, { setId: '' }, { setId: 7 }]) {
     await assertFails(set(ref(as('bob'), `groupPlan/${GID}/i1`), plan(bad)));
     await assertFails(set(ref(as('bob'), `memberPlans/${GID}/bob/i1`), plan(bad)));
   }
+});
+
+test('plans: a lineup set id is accepted on both nodes', async () => {
+  await join('bob', CODE);
+  const setPlan = plan({ title: 'Velvet Foxes', targetRef: 'poi:demo-fest:main-stage', setId: 'main-270806-2000-velvet-foxes' });
+  await assertSucceeds(set(ref(as('bob'), `groupPlan/${GID}/s1`), setPlan));
+  await assertSucceeds(set(ref(as('bob'), `memberPlans/${GID}/bob/s1`), setPlan));
+  await assertSucceeds(set(ref(as('bob'), `memberPlans/${GID}/bob/s2`), plan({ setId: 'x'.repeat(40) })));
 });
 
 test('member plans: the crew reads everyone\'s, but only the owner writes their own', async () => {

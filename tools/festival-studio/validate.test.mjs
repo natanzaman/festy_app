@@ -127,3 +127,35 @@ test('image size from PNG and JPEG headers', () => {
   if (existsSync(jpg)) assert.deepEqual(imageSizeFromBytes(readFileSync(jpg)), { width: 1080, height: 1350 });
   assert.equal(imageSizeFromBytes(new Uint8Array([1, 2, 3])), null);
 });
+
+// Sets: the same rules, paths and severities as SetValidationTests in Swift.
+const goodSet = (id = 's1') => ({ id, artist: 'Artist', poiId: 'main-stage', startAt: 1_817_600_000_000, endAt: 1_817_603_600_000 });
+const has = (r, severity, path) => r.issues.some((i) => i.severity === severity && i.path === path);
+
+test('a good set is clean', () => {
+  const r = check((m) => { m.sets = [goodSet()]; });
+  assert.deepEqual(errors(r), []);
+  assert.deepEqual(r.issues.filter((i) => i.path.startsWith('sets')), []);
+});
+
+test('set errors', () => {
+  assert.ok(has(check((m) => { m.sets = [goodSet('s1'), goodSet('s1')]; }), 'error', 'sets[1].id'));
+  assert.ok(has(check((m) => { const s = goodSet(); s.endAt = s.startAt; m.sets = [s]; }), 'error', 'sets[0].endAt'));
+  assert.ok(has(check((m) => { const s = goodSet(); s.endAt = s.startAt - 1; m.sets = [s]; }), 'error', 'sets[0].endAt'));
+  assert.ok(has(check((m) => { const s = goodSet(); s.artist = '   '; m.sets = [s]; }), 'error', 'sets[0].artist'));
+  assert.ok(has(check((m) => { const s = goodSet(); s.artist = 'a'.repeat(81); m.sets = [s]; }), 'error', 'sets[0].artist'));
+  assert.ok(has(check((m) => { const s = goodSet(); s.genre = 'g'.repeat(41); m.sets = [s]; }), 'error', 'sets[0].genre'));
+  assert.ok(has(check((m) => { const s = goodSet(); s.blurb = 'b'.repeat(281); m.sets = [s]; }), 'error', 'sets[0].blurb'));
+  assert.ok(has(check((m) => { const s = goodSet(); s.image = 'artists/missing.jpg'; m.sets = [s]; }), 'error', 'sets[0].image'));
+  assert.ok(has(check((m) => { const s = goodSet(); s.image = '../escape.jpg'; m.sets = [s]; }), 'error', 'sets[0].image'));
+  assert.ok(has(check((m) => { const s = goodSet(); s.poiId = 'ghost'; m.sets = [s]; }), 'error', 'sets[0].poiId'));
+});
+
+test('set warnings do not fail the bundle', () => {
+  const outside = check((m) => { const s = goodSet(); s.startAt = m.startsAt - 10_000; m.sets = [s]; });
+  assert.ok(has(outside, 'warning', 'sets[0].startAt'));
+  assert.deepEqual(errors(outside), []);
+  const notAStage = check((m) => { const s = goodSet(); s.poiId = 'water-4'; m.sets = [s]; });
+  assert.ok(has(notAStage, 'warning', 'sets[0].poiId'));
+  assert.deepEqual(errors(notAStage), []);
+});

@@ -19,19 +19,24 @@
 		45938589D2D47158EF26AF9B /* PlaceLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 296779A04FD32ECF5C159476 /* PlaceLabel.swift */; };
 		4AD76533ACA9A1744801FDEE /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 4DC6B7A81054EE878D85BC4F /* GoogleService-Info.plist */; };
 		59569F57AABB24B0406DE124 /* ScheduleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 559BDD9858A9B74E8421B8E9 /* ScheduleViews.swift */; };
+		658D0AA7946EC6B054CABC4C /* SetCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8DC7C48EBF696D5F827DA18 /* SetCardView.swift */; };
 		77F8EE4691678A76BE30EF3C /* RosterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26516BE051048A7DE1E913FB /* RosterView.swift */; };
 		7B16145AD3201AFC82C5060D /* MapController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8D2AA2663095B9C2015633F /* MapController.swift */; };
 		7C6F08F636B4B34BB9BEB6D0 /* PreciseFinder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75E24EF6F13F8B7051C8DACF /* PreciseFinder.swift */; };
 		8A9CCA18037EA00BB8401512 /* Festivals in Resources */ = {isa = PBXBuildFile; fileRef = 19E1D34F0EC314A85601F2B8 /* Festivals */; };
+		8E23D442DDF7C56554B9CE00 /* AddToScheduleSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B458CAC4E8E2C2710BE319F /* AddToScheduleSheet.swift */; };
+		9F4E89B3C825A770B11AE99F /* LineupGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04B79DFED3561D8E86FA3368 /* LineupGridView.swift */; };
 		A38233F78A91F9D6D6A57C23 /* CrewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A197332951A310EBDEB7EFB3 /* CrewModel.swift */; };
 		A9083DB38C82F396334340D2 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 6B555AB4F6AB79FA5E4D982F /* FirebaseAuth */; };
 		B494322D0992F734FFBBEC1D /* NavViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A42D6D4266797DAD433E2BEE /* NavViews.swift */; };
 		B5EC6119923F5F87FD7E84D4 /* Markers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C39A947F3B7686A25B62780 /* Markers.swift */; };
 		C70D93B3C63A6BFF96E14306 /* FirebaseLocationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CFD81D5D74ECE64535C2281 /* FirebaseLocationStore.swift */; };
 		DC0CFEDEFB7E6DEEE526F515 /* HostedAnnotationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68BAF7E1E15DBF33FCD3B8B8 /* HostedAnnotationView.swift */; };
+		E185DF99385813138E95A162 /* ScheduleHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF725339F34F3E660E01023E /* ScheduleHubView.swift */; };
 		E2083F96CA15A535051ADC4C /* MapSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3D10FA56864ED654F7E8E51 /* MapSnapshot.swift */; };
 		E6B329F050BB7BB404892CF4 /* LocationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45E723360305B283638FEA10 /* LocationManager.swift */; };
 		E9064F112809654976CA7E8F /* FestivalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E80A2B4DC082789FEDE850A /* FestivalStore.swift */; };
+		ECCE911E1340A6BEC9AD4885 /* FestivalClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0163207E89352A32F6CD365 /* FestivalClock.swift */; };
 		ED02A52F02EC768F36189CE4 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE79C763903B07C85DD0ED07 /* OnboardingView.swift */; };
 		ED4D156991EA41B3BB4D60CE /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1240C7EED61944DA65D0343E /* SignInView.swift */; };
 		ED7C37024DB94423529CB80C /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 065D66526C81160C438C43FF /* FirebaseCore */; };
@@ -40,6 +45,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		04B79DFED3561D8E86FA3368 /* LineupGridView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LineupGridView.swift; sourceTree = "<group>"; };
 		0CFD81D5D74ECE64535C2281 /* FirebaseLocationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseLocationStore.swift; sourceTree = "<group>"; };
 		1240C7EED61944DA65D0343E /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
 		19E1D34F0EC314A85601F2B8 /* Festivals */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Festivals; sourceTree = SOURCE_ROOT; };
@@ -58,14 +64,18 @@
 		75E24EF6F13F8B7051C8DACF /* PreciseFinder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreciseFinder.swift; sourceTree = "<group>"; };
 		7EE638CA6EACDC7E1ECAB83E /* PinViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinViews.swift; sourceTree = "<group>"; };
 		8414D81C083B986A0B64B012 /* DiagnosticsLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsLog.swift; sourceTree = "<group>"; };
+		8B458CAC4E8E2C2710BE319F /* AddToScheduleSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToScheduleSheet.swift; sourceTree = "<group>"; };
 		9839352EABA38942E994F752 /* UserCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserCardView.swift; sourceTree = "<group>"; };
 		A197332951A310EBDEB7EFB3 /* CrewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewModel.swift; sourceTree = "<group>"; };
 		A42D6D4266797DAD433E2BEE /* NavViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavViews.swift; sourceTree = "<group>"; };
+		A8DC7C48EBF696D5F827DA18 /* SetCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetCardView.swift; sourceTree = "<group>"; };
 		C4E81C58F87D7155CA638941 /* FestyApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FestyApp.swift; sourceTree = "<group>"; };
 		CE79C763903B07C85DD0ED07 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		E03A82D6D9D19E6F015AD8E3 /* FestyMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FestyMapView.swift; sourceTree = "<group>"; };
 		E5C7AC1A6AE79CE872DA6F18 /* Festy.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Festy.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E659B901F43E099EB1E3F226 /* festy_app */ = {isa = PBXFileReference; lastKnownFileType = folder; name = festy_app; path = .; sourceTree = SOURCE_ROOT; };
+		EF725339F34F3E660E01023E /* ScheduleHubView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleHubView.swift; sourceTree = "<group>"; };
+		F0163207E89352A32F6CD365 /* FestivalClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FestivalClock.swift; sourceTree = "<group>"; };
 		F3D10FA56864ED654F7E8E51 /* MapSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapSnapshot.swift; sourceTree = "<group>"; };
 		F8D2AA2663095B9C2015633F /* MapController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapController.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -94,6 +104,18 @@
 				296779A04FD32ECF5C159476 /* PlaceLabel.swift */,
 			);
 			path = Festival;
+			sourceTree = "<group>";
+		};
+		71C963402C8E2355BF7C2A86 /* Schedule */ = {
+			isa = PBXGroup;
+			children = (
+				8B458CAC4E8E2C2710BE319F /* AddToScheduleSheet.swift */,
+				F0163207E89352A32F6CD365 /* FestivalClock.swift */,
+				04B79DFED3561D8E86FA3368 /* LineupGridView.swift */,
+				EF725339F34F3E660E01023E /* ScheduleHubView.swift */,
+				A8DC7C48EBF696D5F827DA18 /* SetCardView.swift */,
+			);
+			path = Schedule;
 			sourceTree = "<group>";
 		};
 		71CFDACAB326BD11AA125490 = {
@@ -126,6 +148,7 @@
 				9839352EABA38942E994F752 /* UserCardView.swift */,
 				14D8BB9A683E6FD7E85B763D /* Festival */,
 				DBA7824DAC7D3120F0FD9AFE /* Map */,
+				71C963402C8E2355BF7C2A86 /* Schedule */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -240,10 +263,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8E23D442DDF7C56554B9CE00 /* AddToScheduleSheet.swift in Sources */,
 				091A7425F42AB9F3A839A3B3 /* CrewMapView.swift in Sources */,
 				A38233F78A91F9D6D6A57C23 /* CrewModel.swift in Sources */,
 				0A313082C8E7FD9126EBA56B /* DiagnosticsLog.swift in Sources */,
 				409F52C10CE352E8DA2E1FCC /* Festival+Map.swift in Sources */,
+				ECCE911E1340A6BEC9AD4885 /* FestivalClock.swift in Sources */,
 				EDB3BE100A1EBB946BAFF99B /* FestivalLayersView.swift in Sources */,
 				1990A5355D95C7B8EB29A805 /* FestivalOverlay.swift in Sources */,
 				E9064F112809654976CA7E8F /* FestivalStore.swift in Sources */,
@@ -251,6 +276,7 @@
 				0E8A65480060AD4F2F872061 /* FestyMapView.swift in Sources */,
 				C70D93B3C63A6BFF96E14306 /* FirebaseLocationStore.swift in Sources */,
 				DC0CFEDEFB7E6DEEE526F515 /* HostedAnnotationView.swift in Sources */,
+				9F4E89B3C825A770B11AE99F /* LineupGridView.swift in Sources */,
 				E6B329F050BB7BB404892CF4 /* LocationManager.swift in Sources */,
 				7B16145AD3201AFC82C5060D /* MapController.swift in Sources */,
 				E2083F96CA15A535051ADC4C /* MapSnapshot.swift in Sources */,
@@ -261,7 +287,9 @@
 				45938589D2D47158EF26AF9B /* PlaceLabel.swift in Sources */,
 				7C6F08F636B4B34BB9BEB6D0 /* PreciseFinder.swift in Sources */,
 				77F8EE4691678A76BE30EF3C /* RosterView.swift in Sources */,
+				E185DF99385813138E95A162 /* ScheduleHubView.swift in Sources */,
 				59569F57AABB24B0406DE124 /* ScheduleViews.swift in Sources */,
+				658D0AA7946EC6B054CABC4C /* SetCardView.swift in Sources */,
 				ED4D156991EA41B3BB4D60CE /* SignInView.swift in Sources */,
 				2ACD926311F54ECB71271AB6 /* UserCardView.swift in Sources */,
 			);

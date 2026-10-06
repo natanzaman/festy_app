@@ -77,9 +77,15 @@ public struct FestivalSet: Codable, Equatable, Sendable, Identifiable {
     public var poiId: String
     public var startAt: Int64
     public var endAt: Int64
+    /// Optional artist-card extras. `image` is a path inside the bundle folder.
+    public var genre: String?
+    public var blurb: String?
+    public var image: String?
 
-    public init(id: String, artist: String, poiId: String, startAt: Int64, endAt: Int64) {
+    public init(id: String, artist: String, poiId: String, startAt: Int64, endAt: Int64,
+                genre: String? = nil, blurb: String? = nil, image: String? = nil) {
         self.id = id; self.artist = artist; self.poiId = poiId; self.startAt = startAt; self.endAt = endAt
+        self.genre = genre; self.blurb = blurb; self.image = image
     }
 }
 

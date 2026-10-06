@@ -269,5 +269,455 @@
       "py": 330.0
     }
   ],
-  "sets": []
+  "sets": [
+    {
+      "id": "twin-061200",
+      "artist": "Velvet Foxes",
+      "poiId": "twin-peaks",
+      "startAt": 1817578800000,
+      "endAt": 1817581500000,
+      "genre": "Indie",
+      "blurb": "A made-up act for testing the lineup."
+    },
+    {
+      "id": "sut-061230",
+      "artist": "Neon Harbor",
+      "poiId": "sutro",
+      "startAt": 1817580600000,
+      "endAt": 1817583300000,
+      "genre": "Electronic"
+    },
+    {
+      "id": "main-061300",
+      "artist": "Paper Parade",
+      "poiId": "main-stage",
+      "startAt": 1817582400000,
+      "endAt": 1817586000000
+    },
+    {
+      "id": "twin-061315",
+      "artist": "Golden Static",
+      "poiId": "twin-peaks",
+      "startAt": 1817583300000,
+      "endAt": 1817586000000,
+      "genre": "Funk"
+    },
+    {
+      "id": "sut-061345",
+      "artist": "Hollow Orchard",
+      "poiId": "sutro",
+      "startAt": 1817585100000,
+      "endAt": 1817588700000,
+      "genre": "Dream pop"
+    },
+    {
+      "id": "twin-061430",
+      "artist": "Electric Comets",
+      "poiId": "twin-peaks",
+      "startAt": 1817587800000,
+      "endAt": 1817590500000,
+      "blurb": "Not a real band; the set times are sample data."
+    },
+    {
+      "id": "main-061445",
+      "artist": "Quiet Lantern",
+      "poiId": "main-stage",
+      "startAt": 1817588700000,
+      "endAt": 1817592300000,
+      "genre": "Indie"
+    },
+    {
+      "id": "sut-061515",
+      "artist": "Midnight Weather",
+      "poiId": "sutro",
+      "startAt": 1817590500000,
+      "endAt": 1817594100000,
+      "genre": "Electronic"
+    },
+    {
+      "id": "twin-061600",
+      "artist": "Velvet Garden",
+      "poiId": "twin-peaks",
+      "startAt": 1817593200000,
+      "endAt": 1817596800000
+    },
+    {
+      "id": "main-061630",
+      "artist": "Neon Foxes",
+      "poiId": "main-stage",
+      "startAt": 1817595000000,
+      "endAt": 1817598600000,
+      "genre": "Funk"
+    },
+    {
+      "id": "sut-061645",
+      "artist": "Paper Harbor",
+      "poiId": "sutro",
+      "startAt": 1817595900000,
+      "endAt": 1817599500000,
+      "genre": "Dream pop",
+      "blurb": "Sample artist card: genre, a line about the act, and a photo when one is supplied."
+    },
+    {
+      "id": "twin-061730",
+      "artist": "Golden Parade",
+      "poiId": "twin-peaks",
+      "startAt": 1817598600000,
+      "endAt": 1817602200000
+    },
+    {
+      "id": "main-061815",
+      "artist": "Hollow Static",
+      "poiId": "main-stage",
+      "startAt": 1817601300000,
+      "endAt": 1817605800000,
+      "genre": "Indie"
+    },
+    {
+      "id": "sut-061830",
+      "artist": "Electric Orchard",
+      "poiId": "sutro",
+      "startAt": 1817602200000,
+      "endAt": 1817605800000,
+      "genre": "Electronic"
+    },
+    {
+      "id": "twin-061900",
+      "artist": "Quiet Comets",
+      "poiId": "twin-peaks",
+      "startAt": 1817604000000,
+      "endAt": 1817607600000
+    },
+    {
+      "id": "sut-062000",
+      "artist": "Midnight Lantern",
+      "poiId": "sutro",
+      "startAt": 1817607600000,
+      "endAt": 1817612100000,
+      "genre": "Funk",
+      "blurb": "A made-up act for testing the lineup."
+    },
+    {
+      "id": "main-062015",
+      "artist": "Velvet Weather",
+      "poiId": "main-stage",
+      "startAt": 1817608500000,
+      "endAt": 1817613000000,
+      "genre": "Dream pop"
+    },
+    {
+      "id": "main-062215",
+      "artist": "Neon Garden",
+      "poiId": "main-stage",
+      "startAt": 1817615700000,
+      "endAt": 1817620200000
+    },
+    {
+      "id": "main-070015",
+      "artist": "Paper Foxes",
+      "poiId": "main-stage",
+      "startAt": 1817622900000,
+      "endAt": 1817627400000,
+      "genre": "Indie"
+    },
+    {
+      "id": "twin-070030",
+      "artist": "Golden Harbor",
+      "poiId": "twin-peaks",
+      "startAt": 1817623800000,
+      "endAt": 1817627400000,
+      "genre": "Electronic"
+    },
+    {
+      "id": "twin-071200",
+      "artist": "Hollow Parade",
+      "poiId": "twin-peaks",
+      "startAt": 1817665200000,
+      "endAt": 1817667900000,
+      "blurb": "Not a real band; the set times are sample data."
+    },
+    {
+      "id": "sut-071230",
+      "artist": "Electric Static",
+      "poiId": "sutro",
+      "startAt": 1817667000000,
+      "endAt": 1817669700000,
+      "genre": "Funk"
+    },
+    {
+      "id": "main-071300",
+      "artist": "Quiet Orchard",
+      "poiId": "main-stage",
+      "startAt": 1817668800000,
+      "endAt": 1817672400000,
+      "genre": "Dream pop"
+    },
+    {
+      "id": "twin-071315",
+      "artist": "Midnight Comets",
+      "poiId": "twin-peaks",
+      "startAt": 1817669700000,
+      "endAt": 1817672400000
+    },
+    {
+      "id": "sut-071345",
+      "artist": "Velvet Lantern",
+      "poiId": "sutro",
+      "startAt": 1817671500000,
+      "endAt": 1817675100000,
+      "genre": "Indie"
+    },
+    {
+      "id": "twin-071430",
+      "artist": "Neon Weather",
+      "poiId": "twin-peaks",
+      "startAt": 1817674200000,
+      "endAt": 1817676900000,
+      "genre": "Electronic",
+      "blurb": "Sample artist card: genre, a line about the act, and a photo when one is supplied."
+    },
+    {
+      "id": "main-071445",
+      "artist": "Paper Garden",
+      "poiId": "main-stage",
+      "startAt": 1817675100000,
+      "endAt": 1817678700000
+    },
+    {
+      "id": "sut-071515",
+      "artist": "Golden Foxes",
+      "poiId": "sutro",
+      "startAt": 1817676900000,
+      "endAt": 1817680500000,
+      "genre": "Funk"
+    },
+    {
+      "id": "twin-071600",
+      "artist": "Hollow Harbor",
+      "poiId": "twin-peaks",
+      "startAt": 1817679600000,
+      "endAt": 1817683200000,
+      "genre": "Dream pop"
+    },
+    {
+      "id": "main-071630",
+      "artist": "Electric Parade",
+      "poiId": "main-stage",
+      "startAt": 1817681400000,
+      "endAt": 1817685000000
+    },
+    {
+      "id": "sut-071645",
+      "artist": "Quiet Static",
+      "poiId": "sutro",
+      "startAt": 1817682300000,
+      "endAt": 1817685900000,
+      "genre": "Indie",
+      "blurb": "A made-up act for testing the lineup."
+    },
+    {
+      "id": "twin-071730",
+      "artist": "Midnight Orchard",
+      "poiId": "twin-peaks",
+      "startAt": 1817685000000,
+      "endAt": 1817688600000,
+      "genre": "Electronic"
+    },
+    {
+      "id": "main-071815",
+      "artist": "Velvet Comets",
+      "poiId": "main-stage",
+      "startAt": 1817687700000,
+      "endAt": 1817692200000
+    },
+    {
+      "id": "sut-071830",
+      "artist": "Neon Lantern",
+      "poiId": "sutro",
+      "startAt": 1817688600000,
+      "endAt": 1817692200000,
+      "genre": "Funk"
+    },
+    {
+      "id": "twin-071900",
+      "artist": "Paper Weather",
+      "poiId": "twin-peaks",
+      "startAt": 1817690400000,
+      "endAt": 1817694000000,
+      "genre": "Dream pop"
+    },
+    {
+      "id": "sut-072000",
+      "artist": "Golden Garden",
+      "poiId": "sutro",
+      "startAt": 1817694000000,
+      "endAt": 1817698500000,
+      "blurb": "Not a real band; the set times are sample data."
+    },
+    {
+      "id": "main-072015",
+      "artist": "Hollow Foxes",
+      "poiId": "main-stage",
+      "startAt": 1817694900000,
+      "endAt": 1817699400000,
+      "genre": "Indie"
+    },
+    {
+      "id": "main-072215",
+      "artist": "Electric Harbor",
+      "poiId": "main-stage",
+      "startAt": 1817702100000,
+      "endAt": 1817706600000,
+      "genre": "Electronic"
+    },
+    {
+      "id": "main-080015",
+      "artist": "Quiet Parade",
+      "poiId": "main-stage",
+      "startAt": 1817709300000,
+      "endAt": 1817713800000
+    },
+    {
+      "id": "twin-081200",
+      "artist": "Midnight Static",
+      "poiId": "twin-peaks",
+      "startAt": 1817751600000,
+      "endAt": 1817754300000,
+      "genre": "Funk"
+    },
+    {
+      "id": "sut-081230",
+      "artist": "Velvet Orchard",
+      "poiId": "sutro",
+      "startAt": 1817753400000,
+      "endAt": 1817756100000,
+      "genre": "Dream pop",
+      "blurb": "Sample artist card: genre, a line about the act, and a photo when one is supplied."
+    },
+    {
+      "id": "main-081300",
+      "artist": "Neon Comets",
+      "poiId": "main-stage",
+      "startAt": 1817755200000,
+      "endAt": 1817758800000
+    },
+    {
+      "id": "twin-081315",
+      "artist": "Paper Lantern",
+      "poiId": "twin-peaks",
+      "startAt": 1817756100000,
+      "endAt": 1817758800000,
+      "genre": "Indie"
+    },
+    {
+      "id": "sut-081345",
+      "artist": "Golden Weather",
+      "poiId": "sutro",
+      "startAt": 1817757900000,
+      "endAt": 1817761500000,
+      "genre": "Electronic"
+    },
+    {
+      "id": "twin-081430",
+      "artist": "Hollow Garden",
+      "poiId": "twin-peaks",
+      "startAt": 1817760600000,
+      "endAt": 1817763300000
+    },
+    {
+      "id": "main-081445",
+      "artist": "Electric Foxes",
+      "poiId": "main-stage",
+      "startAt": 1817761500000,
+      "endAt": 1817765100000,
+      "genre": "Funk",
+      "blurb": "A made-up act for testing the lineup."
+    },
+    {
+      "id": "sut-081515",
+      "artist": "Quiet Harbor",
+      "poiId": "sutro",
+      "startAt": 1817763300000,
+      "endAt": 1817766900000,
+      "genre": "Dream pop"
+    },
+    {
+      "id": "twin-081600",
+      "artist": "Midnight Parade",
+      "poiId": "twin-peaks",
+      "startAt": 1817766000000,
+      "endAt": 1817769600000
+    },
+    {
+      "id": "main-081630",
+      "artist": "Velvet Static",
+      "poiId": "main-stage",
+      "startAt": 1817767800000,
+      "endAt": 1817771400000,
+      "genre": "Indie"
+    },
+    {
+      "id": "sut-081645",
+      "artist": "Neon Orchard",
+      "poiId": "sutro",
+      "startAt": 1817768700000,
+      "endAt": 1817772300000,
+      "genre": "Electronic"
+    },
+    {
+      "id": "twin-081730",
+      "artist": "Paper Comets",
+      "poiId": "twin-peaks",
+      "startAt": 1817771400000,
+      "endAt": 1817775000000,
+      "blurb": "Not a real band; the set times are sample data."
+    },
+    {
+      "id": "main-081815",
+      "artist": "Golden Lantern",
+      "poiId": "main-stage",
+      "startAt": 1817774100000,
+      "endAt": 1817778600000,
+      "genre": "Funk"
+    },
+    {
+      "id": "sut-081830",
+      "artist": "Hollow Weather",
+      "poiId": "sutro",
+      "startAt": 1817775000000,
+      "endAt": 1817778600000,
+      "genre": "Dream pop"
+    },
+    {
+      "id": "twin-081900",
+      "artist": "Electric Garden",
+      "poiId": "twin-peaks",
+      "startAt": 1817776800000,
+      "endAt": 1817780400000
+    },
+    {
+      "id": "sut-082000",
+      "artist": "Quiet Foxes",
+      "poiId": "sutro",
+      "startAt": 1817780400000,
+      "endAt": 1817784900000,
+      "genre": "Indie"
+    },
+    {
+      "id": "main-082015",
+      "artist": "Midnight Harbor",
+      "poiId": "main-stage",
+      "startAt": 1817781300000,
+      "endAt": 1817785800000,
+      "genre": "Electronic",
+      "blurb": "Sample artist card: genre, a line about the act, and a photo when one is supplied."
+    },
+    {
+      "id": "main-082215",
+      "artist": "Velvet Parade",
+      "poiId": "main-stage",
+      "startAt": 1817788500000,
+      "endAt": 1817793000000
+    }
+  ]
 }

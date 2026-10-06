@@ -186,6 +186,7 @@ struct PlaceDetailView: View {
     @State private var showEdit = false
     @State private var meetupDraft: PinDraft?
     @State private var nested: SelectedPlace?
+    @State private var openSet: FestivalSet?
 
     var body: some View {
         NavigationStack {
@@ -242,6 +243,7 @@ struct PlaceDetailView: View {
                 }
                 .sheet(item: $meetupDraft) { NewPinView(model: model, draft: $0) }
                 .sheet(item: $nested) { PlaceDetailView(model: model, ref: $0.ref) }
+                .sheet(item: $openSet) { SetCardView(model: model, initial: $0) }
             } else {
                 ContentUnavailableView(ref.pinId != nil ? "This pin was removed" : "This place isn't on the map",
                                        systemImage: "mappin.slash")
@@ -281,6 +283,7 @@ struct PlaceDetailView: View {
 
     /// Venues can't be edited or moved, but the crew can meet at them.
     @ViewBuilder private func venueSections(_ place: CrewModel.PlaceInfo) -> some View {
+        stageSets(place)
         Section {
             Button {
                 meetupDraft = PinDraft(coordinate: place.coordinate, kind: .meetup, title: "Meet at " + place.title,
@@ -304,6 +307,41 @@ struct PlaceDetailView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// For a stage with a lineup: what is on now and what is next, each with a + for my schedule.
+    @ViewBuilder private func stageSets(_ place: CrewModel.PlaceInfo) -> some View {
+        if let venue = place.venue, let festival = model.festivals.active?.festival, festival.manifest.sets.contains(where: { $0.poiId == venue.id }) {
+            let now = model.nowMs
+            let live = festival.current(onStage: venue.id, at: now)
+            let next = festival.upcoming(onStage: venue.id, after: now, limit: live == nil ? 3 : 2)
+            if live != nil || !next.isEmpty {
+                Section("Now and next") {
+                    if let live { setRow(live, festival, prefix: "Now") }
+                    ForEach(next) { setRow($0, festival, prefix: nil) }
+                }
+            }
+        }
+    }
+
+    private func setRow(_ set: FestivalSet, _ festival: Festival, prefix: String?) -> some View {
+        let added = model.isOnMySchedule(set)
+        return HStack {
+            Button { openSet = set } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        if let prefix { Text(prefix).font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2).background(Color.red, in: Capsule()).foregroundStyle(.white) }
+                        Text(set.artist)
+                    }
+                    Text("\(model.clock.longDay(set.startAt)) · \(model.clock.range(set.startAt, set.endAt))").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .buttonStyle(.plain)
+            Spacer()
+            Button { Task { await model.toggleSet(set) } } label: { Image(systemName: added ? "checkmark.circle.fill" : "plus.circle").font(.title3) }
+                .buttonStyle(.plain).foregroundStyle(added ? Color.green : Color.accentColor)
+                .accessibilityLabel(added ? "Remove \(set.artist) from my schedule" : "Add \(set.artist) to my schedule")
         }
     }
 

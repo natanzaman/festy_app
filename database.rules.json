@@ -143,7 +143,7 @@
           "startAt": { ".validate": "newData.isNumber()" },
           "endAt": { ".validate": "newData.isNumber() && newData.val() >= newData.parent().child('startAt').val()" },
           "targetRef": { ".validate": "newData.isString() && newData.val().matches(/^(pin:[A-Za-z0-9_-]{1,40}|poi:[A-Za-z0-9_-]{1,40}:[A-Za-z0-9_-]{1,40})$/)" },
-          "setId": { ".validate": "newData.isString()" },
+          "setId": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,40}$/)" },
           "createdBy": { ".validate": "newData.isString()" },
           "updatedAt": { ".validate": "newData.val() === now" },
           "$other": { ".validate": false }
@@ -163,7 +163,7 @@
           "startAt": { ".validate": "newData.isNumber()" },
           "endAt": { ".validate": "newData.isNumber() && newData.val() >= newData.parent().child('startAt').val()" },
           "targetRef": { ".validate": "newData.isString() && newData.val().matches(/^(pin:[A-Za-z0-9_-]{1,40}|poi:[A-Za-z0-9_-]{1,40}:[A-Za-z0-9_-]{1,40})$/)" },
-          "setId": { ".validate": "newData.isString()" },
+          "setId": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,40}$/)" },
           "createdBy": { ".validate": "newData.val() === $uid" },
           "updatedAt": { ".validate": "newData.val() === now" },
           "$other": { ".validate": false }

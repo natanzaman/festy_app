@@ -118,3 +118,16 @@ test('the image is written as PNG only for a PNG source under 8 MB', () => {
   assert.equal(chooseImageFormat({ type: 'image/jpeg', size: 1_000 }).ext, 'jpg');
   assert.equal(chooseImageFormat(null).ext, 'jpg');
 });
+
+test('sets survive open -> export, and artist photos are warned about rather than blocking', () => {
+  const m = load('demo-fest');
+  assert.ok(m.sets.length > 0);
+  const state = stateFromManifest(m, { fileName: m.overlay.image });
+  assert.deepEqual(buildManifest(state, { imageName: m.overlay.image, icons: iconsOf(m) }).sets, m.sets);
+
+  const withPhoto = structuredClone(state);
+  withPhoto.sets = state.sets.map((s, i) => (i === 0 ? { ...s, image: 'artists/one.jpg' } : s));
+  const r = validateState(withPhoto, { imageLoaded: true, imageName: m.overlay.image, icons: iconsOf(m) });
+  assert.deepEqual(r.issues.filter((i) => i.severity === 'error'), []);
+  assert.ok(r.issues.some((i) => i.severity === 'warning' && i.path === 'sets' && /artist photo/.test(i.message)));
+});
