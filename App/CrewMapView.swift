@@ -19,6 +19,7 @@ struct CrewMapView: View {
         mapLayer
             .overlay(alignment: .top) { topPanel }
             .overlay(alignment: .bottomTrailing) { mapButtons }
+            .overlay(alignment: .bottomLeading) { zoomButtons }
             .overlay(alignment: .bottom) { bottomPanel }
             .onChange(of: model.navTarget) { _, target in if target != nil { fitRoute() } }
             .onChange(of: model.festivals.active?.key) { _, _ in fitNewFestival() }
@@ -147,6 +148,25 @@ struct CrewMapView: View {
             .disabled(model.myCoordinate == nil)
         }
         .padding(.trailing, 16)
+        .padding(.bottom, model.navigation == nil ? 40 : 190)
+    }
+
+    /// + and − for zooming without pinching.
+    private var zoomButtons: some View {
+        VStack(spacing: 0) {
+            Button { controller.zoom(in: true) } label: {
+                Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 46, height: 46).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Zoom in")
+            Divider().frame(width: 28)
+            Button { controller.zoom(in: false) } label: {
+                Image(systemName: "minus").font(.title3.weight(.semibold)).frame(width: 46, height: 46).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Zoom out")
+        }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .shadow(radius: 2)
+        .padding(.leading, 16)
         .padding(.bottom, model.navigation == nil ? 40 : 190)
     }
 
