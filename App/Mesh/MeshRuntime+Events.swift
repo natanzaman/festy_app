@@ -21,9 +21,13 @@ extension MeshRuntime {
             if case .waitingToReconnect(let attempt) = state {
                 if ctx.linkDownSinceMs == nil { ctx.linkDownSinceMs = clock.nowMs() }
                 ctx.lastReconnectAttempt = max(1, attempt)
-                ctx.crewReadyAnnounced = false
             }
-            if case .ready = state { ctx.linkDownSinceMs = nil }
+            if case .ready = state { ctx.linkDownSinceMs = nil } else {
+                // Every state but ready ends the announce run (Reconnect stops and starts the session without a
+                // reconnect state): the next ready with the match announces again and rewrites my roster entry.
+                ctx.crewReadyAnnounced = false
+                announcer.disconnect()
+            }
             if case .stopped = state { ctx.linkDownSinceMs = nil }
             publishLink(ctx)
             await refreshStatus()
@@ -120,11 +124,18 @@ extension MeshRuntime {
 
     // MARK: Delivery
 
-    /// Texts, receipts and roster announces are Phase 7/8 work; nothing is kept yet.
+    /// Roster announces feed the announce driver and `CrewModel`'s roster. Texts and receipts are not kept; events
+    /// (`.incomingEvent` / `.outboundEvent`) are Phase 8's.
     func handle(_ update: DeliveryUpdate, _ ctx: MeshContext) {
         guard context === ctx else { return }
         switch update {
-        case .outbound, .incomingText, .roster, .memberHeard, .dropped, .receiptsSent, .receiptsReceived:
+        case .memberHeard(let node, _):
+            // Before this envelope's own update: the stranger rule must see the roster as it was.
+            announcer.heard(node: node)
+        case .roster(let fromNode, let announce):
+            announcer.recordKnown(node: fromNode)
+            onRosterAnnounce?(fromNode, announce.uid, announce.sentAtMs)
+        case .outbound, .outboundEvent, .incomingText, .incomingEvent, .dropped, .receiptsSent, .receiptsReceived:
             break
         }
     }
@@ -149,6 +160,7 @@ extension MeshRuntime {
             if sessionReady, !ctx.crewReadyAnnounced, let num = ctx.myNum {
                 ctx.crewReadyAnnounced = true
                 onCrewReady?(num)
+                announcer.ready()
             }
         }
     }

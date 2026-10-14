@@ -104,12 +104,28 @@ final class MeshRuntime {
     @ObservationIgnored var onNodeFixesChanged: (() -> Void)?
     /// A paired node was forgotten: `CrewModel` clears `meshNodes/$gid/$me`.
     @ObservationIgnored var onUnpaired: (() -> Void)?
+    /// An authentic roster announce was heard: `CrewModel` records (nodeNum, uid, sentAtMs) in its roster.
+    @ObservationIgnored var onRosterAnnounce: ((UInt32, String, Int64) -> Void)?
+    /// What my announces say (my uid and trimmed profile name); nil until `CrewModel` sets it, and then nothing is sent.
+    @ObservationIgnored var announceIdentity: (uid: String, displayName: String)? {
+        didSet { announcer.identity = announceIdentity }
+    }
+    /// Announces per `RosterAnnouncePolicy`; sends through whichever engine the current context has.
+    @ObservationIgnored private(set) lazy var announcer = MeshAnnounceDriver(nowMs: { [clock] in clock.nowMs() }) { [weak self] uid, name in
+        guard let engine = await self?.context?.engine else { return nil }
+        return await engine.announce(uid: uid, displayName: name)
+    }
+    /// Which GPS publishes my position (set by `MyLocationDirector`); the status row shows it.
+    var myLocationSource: MyLocationPolicy.Source = .phone
 
     init(services: Services) {
         self.services = services
         stateStore = FileAppStateStore(url: services.storage.appStateURL)
         markStore = FileNodeMarkStore(url: services.storage.nodeMarksURL)
     }
+
+    /// The nodes the roster attributes (cloud and mesh): the stranger rule never fires for them.
+    func setKnownNodes(_ nodes: Set<UInt32>) { announcer.setKnownNodes(nodes) }
 
     var clock: MeshClock { services.clock }
     var secrets: AppSecrets { services.secrets }
@@ -330,6 +346,8 @@ final class MeshRuntime {
     /// Takes the crew off the context: the engine and the guard stop (the engine saves its queue first) and the
     /// session stops acting for a crew. The link is not touched.
     func detachCrew(from ctx: MeshContext) async {
+        announcer.disconnect()
+        ctx.crewReadyAnnounced = false                   // a new crew on the live link announces when its match holds
         let engine = ctx.engine
         ctx.engine = nil
         for task in ctx.crewTasks { task.cancel() }
@@ -365,6 +383,7 @@ final class MeshRuntime {
     }
 
     func stopContext(_ ctx: MeshContext) async {
+        announcer.disconnect()
         for task in ctx.tasks + ctx.crewTasks { task.cancel() }
         ctx.tasks.removeAll()
         ctx.crewTasks.removeAll()

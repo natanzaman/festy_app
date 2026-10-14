@@ -58,6 +58,9 @@ struct MapSnapshot: Equatable {
     var route: [Coordinate]?
     /// Degrees clockwise from true north, for the facing cone.
     var myHeading: Double?
+    /// My position while the paired node is my location source. MapKit's own dot follows the phone's GPS, so it is
+    /// hidden and this is drawn instead (the cone sits on it too); nil puts MapKit's dot back.
+    var myNodeFix: Coordinate?
     var festival: FestivalLayer?
     /// The festival whose venues are listed in `places`, for their icon files (set even when the picture is hidden).
     var venueSource: LoadedFestival?

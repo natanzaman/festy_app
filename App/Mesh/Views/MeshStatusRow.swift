@@ -25,6 +25,7 @@ struct MeshStatusRow: View {
         var parts = [mesh.link.summary]
         if mesh.link.isReady, let match = mesh.crewMatch { parts.append(match ? "crew channel" : "not set up for this crew") }
         if let age = mesh.myNodeFixAgeMs(nowMs: nowMs) { parts.append("fix " + MeshAge.text(ms: age)) }
+        parts.append(MyLocationSourceText.line(mesh.myLocationSource))
         return parts.joined(separator: " · ")
     }
 

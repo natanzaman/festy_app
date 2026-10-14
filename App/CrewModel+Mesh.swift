@@ -45,13 +45,19 @@ extension CrewModel {
                 for await nodes in store.meshNodes(groupId: gid) {
                     guard MeshRosterSync.applyCloud(nodes, to: &self.meshRoster) else { continue }
                     Self.saveRoster(self.meshRoster, to: storage.rosterURL)
-                    self.remergeLocations()
+                    self.rosterChanged()
                 }
             },
             Task { [store] in
                 for await fixes in store.relayedFixes(groupId: gid) {
                     self.relayedFixes = fixes
                     self.remergeLocations()
+                }
+            },
+            Task { [store] in
+                for await up in store.connected() {
+                    self.cloudConnected = up
+                    self.meshRelay?.fixesChanged()
                 }
             },
         ]
@@ -65,6 +71,7 @@ extension CrewModel {
         cloudLocations = [:]
         relayedFixes = [:]
         meshRoster = MeshRoster()
+        cloudConnected = true
         teardownRuntime(remerge: false)
         meshStorage = nil
         meshCrewConfig = nil
@@ -72,9 +79,11 @@ extension CrewModel {
     }
 
     private func resolveMeshConfig(_ crew: CrewInfo) {
+        let relayWasOn = meshConfig.relay
         meshConfig = MeshConfigResolver.resolve(crew: meshCrewConfig, global: meshGlobalConfig)
         if meshConfig.enabled {
             if mesh == nil, meshKeys == nil { Task { await buildRuntime(crew) } }
+            if meshConfig.relay, !relayWasOn { meshRelay?.fixesChanged() }       // what is held now goes up, not at the next packet
         } else {
             teardownRuntime(remerge: true)
         }
@@ -111,7 +120,16 @@ extension CrewModel {
         runtime.onCrewReady = { [store] num in Task { try? await store.setMyMeshNode(nodeNum: num, groupId: gid) } }
         runtime.onUnpaired = { [store] in Task { try? await store.setMyMeshNode(nodeNum: nil, groupId: gid) } }
         runtime.onNodeFixesChanged = { [weak self] in self?.remergeLocations() }
+        runtime.onRosterAnnounce = { [weak self] node, uid, at in self?.applyMeshRosterAnnounce(node: node, uid: uid, at: at) }
+        runtime.announceIdentity = (uid: myUid, displayName: MeshMemberName.forAnnounce(profiles[myUid]?.displayName ?? displayName))
+        runtime.setKnownNodes(Set(meshRoster.entries.map(\.nodeNum)))
         mesh = runtime
+        meshRelay = MeshRelay(store: store, groupId: gid) { [weak self] in self?.relayInputs() }
+        let director = MyLocationDirector(runtime: runtime)
+        director.onSourceChanged = { [weak self] in self?.setLocationSource($0) }
+        director.onNodeFix = { [weak self] in self?.publishNodeFix($0) }
+        director.navigatingInForeground = navigatingInForeground
+        myLocationDirector = director
         await runtime.start()
         // Torn down while the runtime started (its restore wait can take 5 s): stop again, which is safe twice, and
         // never start the key service on a stopped pair.
@@ -132,6 +150,13 @@ extension CrewModel {
     private func teardownRuntime(remerge: Bool) {
         meshKeys?.stop()
         meshKeys = nil
+        meshRelay?.stop()
+        meshRelay = nil
+        if let director = myLocationDirector {
+            director.stop()
+            myLocationDirector = nil
+            setLocationSource(.phone)                       // the node can no longer stand in for the phone's GPS
+        }
         if let runtime = mesh {
             mesh = nil
             Task { await runtime.stop() }
@@ -145,13 +170,42 @@ extension CrewModel {
 
     // MARK: Positions
 
-    /// `locations` from the newest of each friend's cloud entry, relayed fix and the fix this phone's node heard.
+    /// `locations` from the newest of each friend's cloud entry, relayed fix and the fix this phone's node heard. Every
+    /// source change is also the relay's cue: what it should upload depends on all three.
     func remergeLocations() {
         let now = Self.nowMs()
         let meshByUid = MeshFixAttribution.attribute(mesh?.nodeFixes ?? [:], roster: meshRoster, nowMs: now)
         locations = LocationMerge.merge(cloud: cloudLocations, relayed: relayedFixes, mesh: meshByUid, myUid: myUid, nowMs: now)
         updateRate()
         watchProfiles(locations.keys)
+        meshRelay?.fixesChanged()
+    }
+
+    /// The relay's snapshot; nil once the runtime is gone. `lastUploadMs` is the relay's own.
+    private func relayInputs() -> RelayPlanner.Inputs? {
+        guard let runtime = mesh else { return nil }
+        let now = Self.nowMs()
+        return RelayPlanner.Inputs(fixes: MeshFixAttribution.attribute(runtime.nodeFixes, roster: meshRoster, nowMs: now),
+                                   cloud: cloudLocations, relayed: relayedFixes, myUid: myUid, nowMs: now,
+                                   relayEnabled: meshConfig.relay, cloudConnected: cloudConnected)
+    }
+
+    // MARK: Roster
+
+    /// An announce heard over the air claims `node` for `uid`. The cloud's claim for a node still wins (`MeshRoster`).
+    private func applyMeshRosterAnnounce(node: UInt32, uid: String, at: Int64) {
+        guard let storage = meshStorage else { return }
+        let before = meshRoster
+        meshRoster.apply(uid: uid, nodeNum: node, at: at, source: .mesh)
+        guard meshRoster != before else { return }
+        Self.saveRoster(meshRoster, to: storage.rosterURL)
+        rosterChanged()
+    }
+
+    /// The roster decides both who the mesh fixes belong to and which nodes are strangers to the announce rule.
+    private func rosterChanged() {
+        mesh?.setKnownNodes(Set(meshRoster.entries.map(\.nodeNum)))
+        remergeLocations()
     }
 
     /// `-mockMesh`: the friends' phones publish once and then lose service, so the mesh fixes that follow are the
@@ -159,7 +213,6 @@ extension CrewModel {
     func startMockSimulation(_ mock: MockLocationStore, groupId: String) {
         #if DEBUG
         if MockMeshWorld.isEnabled {
-            mock.simulateStep(groupId: groupId)
             MockMeshWorld.seed(store: mock, groupId: groupId)
             return
         }

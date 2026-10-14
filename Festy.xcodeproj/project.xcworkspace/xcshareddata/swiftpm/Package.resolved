@@ -105,8 +105,8 @@
       "kind" : "remoteSourceControl",
       "location" : "git@github.com:natanzaman/lora_project.git",
       "state" : {
-        "revision" : "874746f6e614ec512db1170104baa3c8aef9bd48",
-        "version" : "0.1.0"
+        "revision" : "77f10f0e5ddaef90c8ad4778f54406fcabb97fe8",
+        "version" : "0.2.0"
       }
     },
     {

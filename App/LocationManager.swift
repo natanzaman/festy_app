@@ -20,10 +20,20 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
         manager.showsBackgroundLocationIndicator = true
     }
 
+    /// Whether the phone's GPS is on (false while the paired node stands in for it).
+    private(set) var isRunning = false
+
     func start() {
+        isRunning = true
         manager.requestWhenInUseAuthorization()
         manager.startUpdatingLocation()
         onAuthorizationChange?(manager.authorizationStatus)
+    }
+
+    /// Stops position updates (heading is untouched: the compass is the phone's either way).
+    func stop() {
+        isRunning = false
+        manager.stopUpdatingLocation()
     }
 
     /// While someone is navigating to or from this phone, updates every second or two beat saving battery.
@@ -55,7 +65,7 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         onAuthorizationChange?(manager.authorizationStatus)
-        if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
+        if isRunning, manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
             manager.startUpdatingLocation()
         }
     }

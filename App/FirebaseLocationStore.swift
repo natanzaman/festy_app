@@ -311,6 +311,13 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
         write(node, dict)
     }
 
+    // MARK: Connectivity
+
+    /// The SDK's own view of the socket: false while offline or still connecting at launch.
+    func connected() -> AsyncStream<Bool> {
+        observe(".info/connected") { ($0.value as? Bool) ?? false }
+    }
+
     // MARK: Mesh
 
     /// Mesh writes are best effort: losing a relay race (`PERMISSION_DENIED` on a stale `fixTs`) or a rule refusal

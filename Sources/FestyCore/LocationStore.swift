@@ -120,6 +120,10 @@ public protocol LocationStore: Sendable {
     /// Premade messages, keyed by "$uid_$at".
     func feed(groupId: String) -> AsyncStream<[String: FeedEntry]>
     func publishFeed(_ entry: FeedEntry, key: String, groupId: String) async throws
+
+    /// Whether this phone can reach the backend right now (the current value first, then every change). A relay is
+    /// only planned while connected: a queued relay would land stale.
+    func connected() -> AsyncStream<Bool>
 }
 
 public extension LocationStore {
@@ -147,4 +151,7 @@ public extension LocationStore {
     func publishRelayedIntent(_ intent: RelayedIntent, ref: String, for uid: String, groupId: String) async throws { throw CrewError.notSupported }
     func feed(groupId: String) -> AsyncStream<[String: FeedEntry]> { AsyncStream { $0.finish() } }
     func publishFeed(_ entry: FeedEntry, key: String, groupId: String) async throws { throw CrewError.notSupported }
+
+    /// A store that cannot tell is taken as connected; the stream stays open so the reader never falls back to false.
+    func connected() -> AsyncStream<Bool> { AsyncStream { $0.yield(true) } }
 }

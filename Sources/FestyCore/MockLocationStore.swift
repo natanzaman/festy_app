@@ -29,9 +29,12 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
     private var relayedFeeds: [String: Feed<[String: RelayedFix]>] = [:]
     private var relayedIntentFeeds: [String: Feed<[String: [String: RelayedIntent]]>] = [:]
     private var feedFeeds: [String: Feed<[String: FeedEntry]>] = [:]
+    private let connectedFeed = Feed<Bool>(true)
+    private var connectedNow = true
     private var crewsById: [String: (meta: GroupMeta, members: Set<String>)] = [:]
     private var simulation: Task<Void, Never>?
     private let now: @Sendable () -> Int64
+    private let center: (lat: Double, lng: Double)
 
     public static let defaultFriends: [(uid: String, name: String, color: String)] = [
         ("friend-ava", "Ava", "#FF6B6B"),
@@ -45,6 +48,7 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
     public init(center: (lat: Double, lng: Double) = (37.7694, -122.4862),
                 now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
         self.now = now
+        self.center = center
         self.friends = Self.defaultFriends.enumerated().map { i, f in
             Friend(uid: f.uid, name: f.name, colorHex: f.color,
                    lat: center.lat + Double(i - 1) * 0.0008,
@@ -314,6 +318,32 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
         stamped.relayedBy = Self.meUid
         stamped.ts = now()
         feedFeed(groupId).mutate { $0[key] = stamped }
+    }
+
+    public func connected() -> AsyncStream<Bool> { connectedFeed.stream() }
+
+    /// For demos and tests: whether the mock "has service"; `connected()` follows it.
+    public var isConnected: Bool {
+        get { lock.withLock { connectedNow } }
+        set {
+            lock.withLock { connectedNow = newValue }
+            connectedFeed.mutate { $0 = newValue }
+        }
+    }
+
+    /// For demos and tests: one more member with a profile, placed `offset` degrees from the centre; from the next
+    /// step on they walk and publish like the default friends.
+    public func addFriend(uid: String, name: String, colorHex: String, offset: (lat: Double, lng: Double) = (0, 0)) {
+        lock.withLock {
+            guard !friends.contains(where: { $0.uid == uid }) else { return }
+            friends.append(Friend(uid: uid, name: name, colorHex: colorHex, lat: center.lat + offset.lat,
+                                  lng: center.lng + offset.lng, heading: 90))
+        }
+    }
+
+    /// For demos and tests: a member's cloud entry as their own phone would have left it (offline, stale, paused).
+    public func seedLive(groupId: String, uid: String, _ location: LiveLocation) {
+        write(location, uid: uid, groupId: groupId)
     }
 
     /// For demos and tests: a fix another phone relayed for `uid` (simulated friends can't upload their own).

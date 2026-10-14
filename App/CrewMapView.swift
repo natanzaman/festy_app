@@ -111,7 +111,10 @@ struct CrewMapView: View {
             let base = loaded.festival.manifest.overlay.defaultOpacity ?? 1
             festival = MapSnapshot.FestivalLayer(loaded: loaded, opacity: base * model.festivals.mode.factor)
         }
-        return MapSnapshot(friends: friends, places: places, route: route, myHeading: model.myHeading, festival: festival, venueSource: model.festivals.active)
+        var myNodeFix: Coordinate?
+        if model.mesh?.myLocationSource == .node, let me = model.myLocation { myNodeFix = Coordinate(me.coordinate) }
+        return MapSnapshot(friends: friends, places: places, route: route, myHeading: model.myHeading, myNodeFix: myNodeFix,
+                           festival: festival, venueSource: model.festivals.active)
     }
 
     // MARK: Overlays

@@ -23,6 +23,7 @@ struct FestyMapView: UIViewRepresentable {
         map.register(HostedAnnotationView.self, forAnnotationViewWithReuseIdentifier: Coordinator.friendId)
         map.register(HostedAnnotationView.self, forAnnotationViewWithReuseIdentifier: Coordinator.placeId)
         map.register(HostedAnnotationView.self, forAnnotationViewWithReuseIdentifier: Coordinator.coneId)
+        map.register(HostedAnnotationView.self, forAnnotationViewWithReuseIdentifier: Coordinator.meId)
 
         let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.longPressed(_:)))
         press.minimumPressDuration = 0.6
@@ -58,10 +59,16 @@ struct FestyMapView: UIViewRepresentable {
         init(_ c: CLLocationCoordinate2D) { coordinate = c }
     }
 
+    /// My dot while the node is my location source, in place of MapKit's (which only knows the phone's GPS).
+    final class MeAnnotation: NSObject, MKAnnotation {
+        @objc dynamic var coordinate: CLLocationCoordinate2D
+        init(_ c: CLLocationCoordinate2D) { coordinate = c }
+    }
+
     // MARK: Coordinator
 
     final class Coordinator: NSObject, MKMapViewDelegate {
-        static let friendId = "friend", placeId = "place", coneId = "cone"
+        static let friendId = "friend", placeId = "place", coneId = "cone", meId = "me"
 
         var parent: FestyMapView
         private var last: MapSnapshot?
@@ -71,6 +78,7 @@ struct FestyMapView: UIViewRepresentable {
         private var circleOwner: [ObjectIdentifier: String] = [:]
         private var routeLine: MKPolyline?
         private var cone: ConeAnnotation?
+        private var me: MeAnnotation?
         private var heading: Double?
         private var festivalOverlay: FestivalOverlay?
         private var festivalRenderer: FestivalOverlayRenderer?
@@ -88,8 +96,32 @@ struct FestyMapView: UIViewRepresentable {
             applyPlaces(s.places, to: map)
             applyRoute(s.route, to: map)
             applyFestival(s.festival, to: map)
+            applyMe(s.myNodeFix, to: map)
             heading = s.myHeading
             applyCone(to: map)
+        }
+
+        // MARK: My dot from the node
+
+        private func applyMe(_ fix: Coordinate?, to map: MKMapView) {
+            if let fix {
+                if map.showsUserLocation { map.showsUserLocation = false }
+                if let me {
+                    if Coordinate(me.coordinate) != fix { UIView.animate(withDuration: 0.3) { me.coordinate = fix.cl } }
+                } else {
+                    let ann = MeAnnotation(fix.cl)
+                    me = ann
+                    map.addAnnotation(ann)
+                }
+            } else {
+                if let me { map.removeAnnotation(me); self.me = nil }
+                if !map.showsUserLocation { map.showsUserLocation = true }
+            }
+        }
+
+        /// Where I am on the map: the node's fix while it is my source, else MapKit's blue dot.
+        private func myFix(on map: MKMapView) -> CLLocationCoordinate2D? {
+            me?.coordinate ?? map.userLocation.location?.coordinate
         }
 
         private func applyFriends(_ list: [MapSnapshot.Friend], to map: MKMapView) {
@@ -207,7 +239,7 @@ struct FestyMapView: UIViewRepresentable {
         // MARK: Heading cone
 
         private func applyCone(to map: MKMapView) {
-            let fix = map.userLocation.location?.coordinate
+            let fix = myFix(on: map)
             if heading != nil, let fix {
                 if let cone { cone.coordinate = fix } else {
                     let c = ConeAnnotation(fix)
@@ -238,6 +270,14 @@ struct FestyMapView: UIViewRepresentable {
             case let ann as PlaceAnnotation:
                 let v = map.dequeueReusableAnnotationView(withIdentifier: Self.placeId, for: ann) as! HostedAnnotationView
                 configure(v, for: ann)
+                return v
+            case let ann as MeAnnotation:
+                let v = map.dequeueReusableAnnotationView(withIdentifier: Self.meId, for: ann) as! HostedAnnotationView
+                v.show(MeDot(), anchor: .center)
+                v.displayPriority = .required
+                v.zPriority = .max
+                v.isEnabled = false
+                v.canShowCallout = false
                 return v
             case let ann as ConeAnnotation:
                 let v = map.dequeueReusableAnnotationView(withIdentifier: Self.coneId, for: ann) as! HostedAnnotationView
@@ -320,11 +360,22 @@ struct FestyMapView: UIViewRepresentable {
         func mapViewDidChangeVisibleRegion(_ map: MKMapView) { rotateCone(on: map) }
 
         func mapView(_ map: MKMapView, didUpdate userLocation: MKUserLocation) {
+            guard me == nil else { return }                // the node's fix places the cone while it is my source
             if let cone, let c = userLocation.location?.coordinate { cone.coordinate = c }
             else if heading != nil { applyCone(to: map) }
         }
 
         func mapView(_ map: MKMapView, didChange mode: MKUserTrackingMode, animated: Bool) {
+            // Following needs MapKit's dot, which would be the phone's GPS: with the node as my source the locate
+            // button centres on the node's fix once instead, and the dot stays hidden.
+            if let me, mode != .none {
+                DispatchQueue.main.async { [weak map] in
+                    guard let map else { return }
+                    map.setUserTrackingMode(.none, animated: false)
+                    map.showsUserLocation = false
+                    map.setCenter(me.coordinate, animated: animated)
+                }
+            }
             // Hop off the map callback so SwiftUI state is never changed mid-update.
             DispatchQueue.main.async { [parent] in parent.onTrackingMode(mode) }
         }
@@ -364,5 +415,16 @@ struct CompassButton: UIViewRepresentable {
 
     func updateUIView(_ button: MKCompassButton, context: Context) {
         if button.mapView == nil { button.mapView = controller.mapView }
+    }
+}
+
+/// The blue dot for my node-sourced position: MapKit's look, so the map reads the same either way.
+private struct MeDot: View {
+    var body: some View {
+        Circle()
+            .fill(Color(.systemBlue))
+            .frame(width: 18, height: 18)
+            .overlay(Circle().stroke(.white, lineWidth: 3))
+            .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
     }
 }

@@ -12,7 +12,7 @@ packages:
   # LoRa mesh (docs/mesh-integration-plan.md): pinned to a lora_project tag; SwiftProtobuf comes with it. App target only.
   MeshKit:
     url: git@github.com:natanzaman/lora_project.git
-    exactVersion: 0.1.0
+    exactVersion: 0.2.0
 targets:
   Festy:
     type: application

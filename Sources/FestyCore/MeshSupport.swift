@@ -47,6 +47,24 @@ public enum MeshCrewName {
     public static let fallback = "Festy crew"
 
     public static func forInvite(_ name: String) -> String {
+        MeshNameTrim.trim(name, maxBytes: maxBytes, fallback: fallback)
+    }
+}
+
+/// My display name as a roster announce carries it: the same 1 to 32 byte, no-control-character rule as the invite's
+/// crew name (spec 11, `display_name` is informational). An empty profile name announces as "Festy member".
+public enum MeshMemberName {
+    public static let maxBytes = 32
+    public static let fallback = "Festy member"
+
+    public static func forAnnounce(_ name: String) -> String {
+        MeshNameTrim.trim(name, maxBytes: maxBytes, fallback: fallback)
+    }
+}
+
+/// Cuts a free-text name down to what an envelope field allows, on character boundaries so no code point is split.
+enum MeshNameTrim {
+    static func trim(_ name: String, maxBytes: Int, fallback: String) -> String {
         let cleaned = String(name.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F })
             .trimmingCharacters(in: .whitespaces)
         var out = ""
@@ -56,6 +74,13 @@ public enum MeshCrewName {
         }
         out = out.trimmingCharacters(in: .whitespaces)
         return out.isEmpty ? fallback : out
+    }
+}
+
+/// The status row's line about which GPS publishes my position.
+public enum MyLocationSourceText {
+    public static func line(_ source: MyLocationPolicy.Source) -> String {
+        "Location: \(source.rawValue)"
     }
 }
 

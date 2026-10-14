@@ -72,6 +72,10 @@ final class CrewModel {
     @ObservationIgnored var meshTasks: [Task<Void, Never>] = []
     @ObservationIgnored var cloudLocations: [String: LiveLocation] = [:]
     @ObservationIgnored var relayedFixes: [String: RelayedFix] = [:]
+    /// The store's view of the backend link; a relay is only planned while it holds.
+    @ObservationIgnored var cloudConnected = true
+    @ObservationIgnored var meshRelay: MeshRelay?
+    @ObservationIgnored var myLocationDirector: MyLocationDirector?
     #if DEBUG
     @ObservationIgnored var mockMeshWorld: MockMeshWorld?
     #endif
@@ -357,6 +361,7 @@ final class CrewModel {
         let name = displayName.trimmingCharacters(in: .whitespaces)
         let profile = UserProfile(displayName: name.isEmpty ? "Friend" : name, avatarColor: Self.color(for: myUid), createdAt: 0)
         profiles[myUid] = profile
+        mesh?.announceIdentity = (uid: myUid, displayName: MeshMemberName.forAnnounce(profile.displayName))
         try? await store.saveProfile(profile, uid: myUid)
     }
 
@@ -392,7 +397,11 @@ final class CrewModel {
     private func navigationChanged() {
         updateRate()
         republishLastFix()
+        myLocationDirector?.navigatingInForeground = navigatingInForeground
     }
+
+    /// The arrow and the finder want the phone's fast GPS: the node never stands in for it while they are on screen.
+    var navigatingInForeground: Bool { navTarget != nil && isForeground }
 
     /// While someone is navigating to me, or I to someone, updates every second or two beat saving battery.
     private var highRate: Bool { navTarget != nil || locations.values.contains { $0.navTo == myUid } }
@@ -409,6 +418,7 @@ final class CrewModel {
         isForeground = active
         DiagnosticsLog.write("app foreground=\(active) thermal=\(ProcessInfo.processInfo.thermalState.rawValue)")
         locationManager.setHeadingEnabled(active)
+        myLocationDirector?.navigatingInForeground = navigatingInForeground
         guard let gid = groupId else { return }
         Task { [store] in try? await store.setForeground(groupId: gid, foreground: active) }
     }
@@ -727,6 +737,26 @@ final class CrewModel {
                           speed: fix.speed >= 0 ? fix.speed : nil,
                           fixTs: Int64(fix.timestamp.timeIntervalSince1970 * 1000),
                           sharing: .live, online: true, lastSeen: t, foreground: isForeground, navTo: navTargetUid))
+    }
+
+    /// My node's GPS as my location (`MyLocationDirector` chose the node): the same write as a phone fix, with the node's
+    /// coordinates, its true fix time and no accuracy (a node reports none), so `myLocation`, `checkArrival` and the
+    /// heartbeat (which then republishes the node's position, not the phone's last) all see it as a fix of mine.
+    func publishNodeFix(_ fix: MeshFix) {
+        let when = Date(timeIntervalSince1970: Double(fix.resolvedTimeMs(nowMs: Self.nowMs())) / 1000)
+        let location = CLLocation(coordinate: CLLocationCoordinate2D(latitude: fix.lat, longitude: fix.lng),
+                                  altitude: fix.altitudeM ?? 0, horizontalAccuracy: -1, verticalAccuracy: -1, timestamp: when)
+        lastPublishMs = 0                                    // a node fix is rare enough to skip the moving throttle
+        publish(location)
+    }
+
+    /// `MyLocationDirector`'s answer: the phone's GPS runs only while it is the source.
+    func setLocationSource(_ source: MyLocationPolicy.Source) {
+        DiagnosticsLog.write("my location source=\(source.rawValue)")
+        switch source {
+        case .node: if locationManager.isRunning { locationManager.stop() }
+        case .phone: if !locationManager.isRunning { locationManager.start() }
+        }
     }
 
     private func send(_ loc: LiveLocation) {

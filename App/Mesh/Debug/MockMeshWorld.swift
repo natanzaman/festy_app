@@ -5,7 +5,10 @@ import FestyCore
 
 /// `-mockMesh`: one `SimulatedNode` behind a `MockTransport` stands in for the phone's LoRa node, and the three mock
 /// friends (Ava, Milo, Zoe) walk around 37.7694,-122.4862 as nodes 0x1001-0x1003, so the map shows them from the mesh
-/// with no Bluetooth and no backend. `-mockMeshUnpaired` starts with a factory node to pair and set up instead.
+/// with no Bluetooth and no backend. Two more members exercise Phase 7: Kai has no node (a phone-only member, the
+/// "third phone" that only ever sees the cloud and `relayed/`), and Noah's node 0x1004 is not in the cloud roster and
+/// his phone is offline, so he is known only from his roster announce (the stranger rule fires) and his fixes are the
+/// ones this phone relays. `-mockMeshUnpaired` starts with a factory node to pair and set up instead.
 /// Everything here is fake (a fixed demo key, a fixed PIN) and lives under `Mesh-Mock/` and an in-memory secret store.
 final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("-mockMesh") }
@@ -31,6 +34,10 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
         ("friend-milo", .init(nodeNum: 0x1002, longName: "Milo", shortName: "MIL")),
         ("friend-zoe", .init(nodeNum: 0x1003, longName: "Zoe", shortName: "ZOE")),
     ]
+    /// The node-only friend: never in `meshNodes/`, announced over the air a few seconds in.
+    static let stranded = (uid: "friend-noah", name: "Noah", color: "#A78BFA", node: SimulatedNode.Friend(nodeNum: 0x1004, longName: "Noah", shortName: "NOA"))
+    /// The phone-only member.
+    static let phoneOnly = (uid: "friend-kai", name: "Kai", color: "#34D399")
 
     let node: SimulatedNode
     private let link: SimulatedLink
@@ -38,7 +45,7 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
 
     init(configured: Bool, clock: MeshClock) {
         node = SimulatedNode(scenario: configured ? .configured(Self.demoKey, blePin: Self.demoPin) : .factory, clock: clock)
-        node.setFriends(Self.friends.map(\.node))
+        node.setFriends(Self.friends.map(\.node) + [Self.stranded.node])
         link = SimulatedLink(node: node)
     }
 
@@ -59,9 +66,16 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
         return (MeshRuntime.Services(storage: storage, secrets: secrets, discovery: world, clock: clock, isSimulated: true), world)
     }
 
-    /// What the cloud would hold for this crew: the friends' node numbers and the crew key.
+    /// What the cloud would hold for this crew: the friends' node numbers and the crew key, every member's phone
+    /// having published once (Noah's hours ago, then offline, so his node's fixes are worth relaying).
     static func seed(store: MockLocationStore, groupId: String) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
+        store.addFriend(uid: phoneOnly.uid, name: phoneOnly.name, colorHex: phoneOnly.color, offset: (lat: -0.0012, lng: 0.0010))
+        store.addFriend(uid: stranded.uid, name: stranded.name, colorHex: stranded.color, offset: (lat: 0.0010, lng: -0.0008))
+        store.simulateStep(groupId: groupId)
+        let stale = now - 2 * 3600_000
+        store.seedLive(groupId: groupId, uid: stranded.uid, LiveLocation(lat: center.lat + 0.0010, lng: center.lng - 0.0008, acc: 12,
+                                                                        fixTs: stale, online: false, lastSeen: stale))
         store.seedMeshNodes(groupId: groupId, Dictionary(uniqueKeysWithValues: friends.map { ($0.uid, MeshNodeEntry(nodeNum: $0.node.nodeNum, updatedAt: now)) }))
         if let encoded = try? demoInvite.encoded() {
             Task { try? await store.setMeshKey(encoded, groupId: groupId) }
@@ -70,8 +84,11 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
         }
     }
 
-    /// The friends stroll in slow circles (a few metres every tick) and the own node reports its fix; packets sent
-    /// while the link is down are dropped, as a node with no client does.
+    /// The friends stroll in slow circles (a few metres every tick) and the own node reports its fix, drifting a little
+    /// so a node-sourced own dot can be told from the simulator's fixed location; packets sent while the link is down
+    /// are dropped, as a node with no client does. Noah announces himself from the second tick on, again every 12 s
+    /// (a sealed announce needs the crew set, and a packet sent before the link is up is dropped); until one lands
+    /// his fixes belong to nobody.
     func startWalking() {
         walk?.cancel()
         let node = node
@@ -85,7 +102,16 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
                     let lng = Self.center.lng + Double(i) * 0.0006 + 0.0005 * cos(phase)
                     node.moveFriend(friend.node.nodeNum, to: lat, lng)
                 }
-                if tick % 5 == 0 { node.setOwnPosition(lat: Self.center.lat, lng: Self.center.lng, satsInView: 8) }
+                let phase = Double(tick) / 10 * .pi
+                node.moveFriend(Self.stranded.node.nodeNum, to: Self.center.lat + 0.0010 + 0.0003 * sin(phase),
+                                Self.center.lng - 0.0008 + 0.0004 * cos(phase))
+                if tick >= 2, tick % 4 == 2 {
+                    _ = node.receiveRosterAnnounce(from: Self.stranded.node.nodeNum, uid: Self.stranded.uid, name: Self.stranded.name)
+                }
+                if tick % 5 == 0 {
+                    let own = Double(tick) / 40 * .pi
+                    node.setOwnPosition(lat: Self.center.lat + 0.0003 * sin(own), lng: Self.center.lng + 0.0004 * cos(own), satsInView: 8)
+                }
                 tick += 1
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
