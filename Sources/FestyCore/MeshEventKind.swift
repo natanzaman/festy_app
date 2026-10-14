@@ -35,6 +35,20 @@ public enum MeshEventKind: Int, Codable, Sendable, CaseIterable {
 }
 
 /// The festy grammar for an event's `ref`, which the protocol treats as opaque bytes.
+/// A uid heard over the air (a roster announce) before it may name a Firebase path: `relayed/$gid/$uid`,
+/// `relayedIntents/$gid/$ref/$uid`, `feed/$gid/$uid_$at`, `profiles/$uid`. The SDK throws on a key holding
+/// `. # $ [ ]`, and `/` would split the path; the spec itself only bounds the uid at 1...64 UTF-8 bytes.
+public enum MeshUid {
+    public static let maxBytes = 64
+
+    public static func isValid(_ uid: String) -> Bool {
+        guard (1...maxBytes).contains(uid.utf8.count) else { return false }
+        return uid.unicodeScalars.allSatisfy { s in
+            s.value > 0x1F && s.value != 0x7F && !".#$[]/".unicodeScalars.contains(s)
+        }
+    }
+}
+
 public enum MeshRef {
     public static let maxBytes = 96
 

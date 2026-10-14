@@ -106,6 +106,10 @@ final class MeshRuntime {
     @ObservationIgnored var onUnpaired: (() -> Void)?
     /// An authentic roster announce was heard: `CrewModel` records (nodeNum, uid, sentAtMs) in its roster.
     @ObservationIgnored var onRosterAnnounce: ((UInt32, String, Int64) -> Void)?
+    /// An event (status, premade message, sharing change) was heard: `MeshEvents` routes it to a member.
+    @ObservationIgnored var onIncomingEvent: ((UInt32, IncomingEvent) -> Void)?
+    /// The crew's chat level, set by `CrewModel` from the resolved config; shown on the status row only.
+    var chatLevel: ChatLevel = .quick
     /// What my announces say (my uid and trimmed profile name); nil until `CrewModel` sets it, and then nothing is sent.
     @ObservationIgnored var announceIdentity: (uid: String, displayName: String)? {
         didSet { announcer.identity = announceIdentity }
@@ -135,6 +139,9 @@ final class MeshRuntime {
     var bluetoothProblem: Explanation? { bluetoothState.flatMap(FailureExplainer.bluetoothProblem) }
 
     var isPaired: Bool { appState.pairedPeripheralId != nil }
+
+    /// The link is up on the crew channel and an engine exists: an event sent now goes on the air.
+    var isCrewReady: Bool { link.isReady && crewMatch == true && context?.engine != nil }
 
     // MARK: Launch
 

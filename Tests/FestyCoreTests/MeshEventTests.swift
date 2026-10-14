@@ -277,3 +277,15 @@ final class StatusChangeTests: XCTestCase {
         XCTAssertEqual(entry.key, "me_\(at)")
     }
 }
+
+final class MeshUidTests: XCTestCase {
+    func testAcceptsFirebaseSafeUids() {
+        for uid in ["abc123", "friend-noah", "me", "Ab_9", String(repeating: "x", count: 64)] { XCTAssertTrue(MeshUid.isValid(uid), uid) }
+    }
+
+    func testRejectsPathBreakingAndOversizedUids() {
+        for uid in ["", "a.b", "a$b", "a/b", "a#b", "[a]", "a]", "a\u{0}b", "a\u{7F}b", String(repeating: "x", count: 65)] {
+            XCTAssertFalse(MeshUid.isValid(uid), uid.debugDescription)
+        }
+    }
+}

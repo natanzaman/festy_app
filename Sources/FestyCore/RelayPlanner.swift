@@ -13,12 +13,15 @@ public enum RelayPlanner {
         public var nowMs: Int64
         public var relayEnabled: Bool                   // the crew's `meshConfig.relay`
         public var cloudConnected: Bool                 // nothing is planned offline: a queued relay would land stale
+        /// Members who said `sharingPaused` over the mesh (`EventOverlay.pausedUids`): their node still beacons.
+        public var pausedUids: Set<String>
 
         public init(fixes: [String: MeshFix] = [:], cloud: [String: LiveLocation] = [:], relayed: [String: RelayedFix] = [:],
                     lastUploadMs: [String: Int64] = [:], myUid: String, nowMs: Int64, relayEnabled: Bool = true,
-                    cloudConnected: Bool = true) {
+                    cloudConnected: Bool = true, pausedUids: Set<String> = []) {
             self.fixes = fixes; self.cloud = cloud; self.relayed = relayed; self.lastUploadMs = lastUploadMs
             self.myUid = myUid; self.nowMs = nowMs; self.relayEnabled = relayEnabled; self.cloudConnected = cloudConnected
+            self.pausedUids = pausedUids
         }
     }
 
@@ -34,7 +37,8 @@ public enum RelayPlanner {
 
     /// The same for one uid; nil when nothing should go up.
     public static func plan(uid: String, _ inputs: Inputs, policy: RelayPolicy = RelayPolicy()) -> RelayedFix? {
-        guard inputs.relayEnabled, inputs.cloudConnected, uid != inputs.myUid, let fix = inputs.fixes[uid] else { return nil }
+        guard inputs.relayEnabled, inputs.cloudConnected, uid != inputs.myUid, !inputs.pausedUids.contains(uid),
+              let fix = inputs.fixes[uid] else { return nil }
         let decision = policy.shouldUpload(fix: fix, uid: uid, cloud: inputs.cloud[uid], relayed: inputs.relayed[uid],
                                            lastUploadMs: inputs.lastUploadMs[uid], nowMs: inputs.nowMs)
         guard decision.upload else { return nil }

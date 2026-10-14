@@ -124,8 +124,8 @@ extension MeshRuntime {
 
     // MARK: Delivery
 
-    /// Roster announces feed the announce driver and `CrewModel`'s roster. Texts and receipts are not kept; events
-    /// (`.incomingEvent` / `.outboundEvent`) are Phase 8's.
+    /// Roster announces feed the announce driver and `CrewModel`'s roster; events go to `MeshEvents`. Texts, receipts
+    /// and the state of my own outbound events are not kept: the cloud write is the record.
     func handle(_ update: DeliveryUpdate, _ ctx: MeshContext) {
         guard context === ctx else { return }
         switch update {
@@ -135,10 +135,60 @@ extension MeshRuntime {
         case .roster(let fromNode, let announce):
             announcer.recordKnown(node: fromNode)
             onRosterAnnounce?(fromNode, announce.uid, announce.sentAtMs)
-        case .outbound, .outboundEvent, .incomingText, .incomingEvent, .dropped, .receiptsSent, .receiptsReceived:
+        case .incomingEvent(let incoming):
+            onIncomingEvent?(incoming.fromNode, incoming)
+        case .outbound, .outboundEvent, .incomingText, .dropped, .receiptsSent, .receiptsReceived:
             break
         }
     }
+
+    // MARK: Events out
+
+    /// One status change on the air, with the same `sentAtMs` as the cloud write so both copies reconcile on one clock.
+    /// Nothing is reported back: the cloud write is the source of truth and the engine retries on its own.
+    func sendEvent(_ plan: MeshEventPlan, sentAtMs: Int64) async {
+        guard let kind = Self.wireKind(plan.kind) else { return }
+        await send(kind: kind, ref: plan.ref, code: nil, etaMin: plan.etaMin.map { UInt32($0) }, sentAtMs: sentAtMs)
+    }
+
+    func sendMessage(code: Int, ref: String?, sentAtMs: Int64) async {
+        await send(kind: .message, ref: ref, code: UInt32(code), etaMin: nil, sentAtMs: sentAtMs)
+    }
+
+    func sendSharing(paused: Bool, sentAtMs: Int64) async {
+        await send(kind: paused ? .sharingPaused : .sharingResumed, ref: nil, code: nil, etaMin: nil, sentAtMs: sentAtMs,
+                   requireReady: false)
+    }
+
+    /// `requireReady`: statuses and messages go only while the node is ready for the crew (the cloud is their record);
+    /// a sharing pause is queued whenever there is an engine, so it goes out as soon as the link is back.
+    private func send(kind: EventKind, ref: String?, code: UInt32?, etaMin: UInt32?, sentAtMs: Int64,
+                      requireReady: Bool = true) async {
+        guard let engine = context?.engine, !requireReady || isCrewReady else { return }
+        do {
+            _ = try await engine.send(event: kind, ref: ref, code: code, etaMin: etaMin, sentAtMs: sentAtMs)
+        } catch {
+            // `queueFull`, `invalidEvent`, `stopped`: logged and swallowed, never a banner.
+            NSLog("[Festy] mesh event %@ not queued: %@", String(describing: kind), String(describing: error))
+        }
+    }
+
+    /// FestyCore's mirror enum carries the wire ints (spec section 5); the DEBUG check runs once and asserts that every
+    /// case maps to a MeshKit case with the same raw value, and back.
+    static func wireKind(_ kind: MeshEventKind) -> EventKind? {
+        #if DEBUG
+        assert(kindsRoundTrip, "MeshEventKind and MeshKit.EventKind disagree")
+        #endif
+        return EventKind(rawValue: UInt32(kind.rawValue))      // nil: nothing is sent, never a wrong kind
+    }
+
+    private static let kindsRoundTrip: Bool = {
+        guard MeshEventKind.allCases.count == EventKind.allCases.count else { return false }
+        return MeshEventKind.allCases.allSatisfy { mine in
+            guard let wire = EventKind(rawValue: UInt32(mine.rawValue)) else { return false }
+            return MeshEventKind(rawValue: Int(wire.rawValue)) == mine
+        }
+    }()
 
     // MARK: Status
 

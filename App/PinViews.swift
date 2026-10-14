@@ -201,6 +201,8 @@ struct PlaceDetailView: View {
                     Section("Are you going?") {
                         if model.myStatus(for: ref) == .here {
                             Label("You're here", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else if model.myStatus(for: ref) == .checkedIn {
+                            Label("You're checked in", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
                         }
                         HStack {
                             statusButton("Going", .going, "figure.walk")
@@ -208,6 +210,11 @@ struct PlaceDetailView: View {
                             statusButton("Not going", nil, "xmark")
                         }
                         .buttonStyle(.bordered)
+                        if place.pin?.kind == .meetup {
+                            // One tap, no distance check: the crew hears it over the mesh and the cloud alike.
+                            Button { model.checkIn(at: ref) } label: { Label("Check in", systemImage: "checkmark.seal") }
+                                .disabled(model.myStatus(for: ref) == .checkedIn)
+                        }
                     }
                     Section("Who's going") {
                         let people = model.people(for: ref)

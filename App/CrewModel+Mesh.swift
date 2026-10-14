@@ -12,6 +12,24 @@ extension CrewModel {
     func startMesh(_ crew: CrewInfo) {
         stopMesh()
         let gid = crew.groupId
+        // The event side (the cloud feed, relayed statuses, my own overlay) lives with the crew, runtime or not: a
+        // premade message is a cloud write first, and a relayed status is read even by a phone without a node.
+        let events = MeshEvents(store: store, groupId: gid, myUid: myUid, nowMs: Self.nowMs,
+                                roster: { [unowned self] in meshRoster }, config: { [unowned self] in meshConfig })
+        events.onChanged = { [weak self] overlay in self?.overlayChanged(overlay) }
+        meshEvents = events
+        lastSeenFeedAt = UserDefaults.standard.object(forKey: Self.feedSeenKey(gid)) as? Int64 ?? 0
+        meshTasks = [
+            Task { [store] in
+                for await byRef in store.relayedIntents(groupId: gid) {
+                    self.relayedIntents = byRef
+                    self.remergeIntents()
+                }
+            },
+            Task { [store] in
+                for await entries in store.feed(groupId: gid) { self.cloudFeed = entries }
+            },
+        ]
         #if DEBUG
         let mock = MockMeshWorld.isEnabled
         if store is MockLocationStore, !mock { return }          // `-mock -mockCrew` alone: no mesh, no Bluetooth
@@ -26,7 +44,7 @@ extension CrewModel {
         meshCrewConfig = MeshConfigCache.load(Self.configKey(gid))
         meshGlobalConfig = MeshConfigCache.load(Self.globalConfigKey)
         resolveMeshConfig(crew)
-        meshTasks = [
+        meshTasks += [
             Task { [store] in
                 for await config in store.meshConfig(groupId: gid) {
                     MeshConfigCache.store(config, Self.configKey(gid))
@@ -70,6 +88,10 @@ extension CrewModel {
         meshTasks = []
         cloudLocations = [:]
         relayedFixes = [:]
+        relayedIntents = [:]
+        cloudFeed = [:]
+        meshOverlay = EventOverlay()
+        meshEvents = nil
         meshRoster = MeshRoster()
         cloudConnected = true
         teardownRuntime(remerge: false)
@@ -81,6 +103,7 @@ extension CrewModel {
     private func resolveMeshConfig(_ crew: CrewInfo) {
         let relayWasOn = meshConfig.relay
         meshConfig = MeshConfigResolver.resolve(crew: meshCrewConfig, global: meshGlobalConfig)
+        mesh?.chatLevel = meshConfig.chat
         if meshConfig.enabled {
             if mesh == nil, meshKeys == nil { Task { await buildRuntime(crew) } }
             if meshConfig.relay, !relayWasOn { meshRelay?.fixesChanged() }       // what is held now goes up, not at the next packet
@@ -117,10 +140,15 @@ extension CrewModel {
         await keys.loadLocal(secrets: services.secrets, groupId: gid)
         guard meshKeys === keys else { return }
         let runtime = MeshRuntime(services: services)
-        runtime.onCrewReady = { [store] num in Task { try? await store.setMyMeshNode(nodeNum: num, groupId: gid) } }
+        runtime.onCrewReady = { [store, weak self] num in
+            Task { try? await store.setMyMeshNode(nodeNum: num, groupId: gid) }
+            if let self, self.sharing == .paused { self.announceSharing(.paused) }
+        }
         runtime.onUnpaired = { [store] in Task { try? await store.setMyMeshNode(nodeNum: nil, groupId: gid) } }
         runtime.onNodeFixesChanged = { [weak self] in self?.remergeLocations() }
         runtime.onRosterAnnounce = { [weak self] node, uid, at in self?.applyMeshRosterAnnounce(node: node, uid: uid, at: at) }
+        runtime.onIncomingEvent = { [weak self] node, incoming in self?.meshEvents?.receive(fromNode: node, incoming) }
+        runtime.chatLevel = meshConfig.chat
         runtime.announceIdentity = (uid: myUid, displayName: MeshMemberName.forAnnounce(profiles[myUid]?.displayName ?? displayName))
         runtime.setKnownNodes(Set(meshRoster.entries.map(\.nodeNum)))
         mesh = runtime
@@ -174,8 +202,14 @@ extension CrewModel {
     /// source change is also the relay's cue: what it should upload depends on all three.
     func remergeLocations() {
         let now = Self.nowMs()
+        // A member who said `sharingPaused` over the mesh: their node still beacons, so its fixes (heard or relayed)
+        // are dropped and what the cloud has from before the pause is shown as paused, until the cloud says otherwise.
+        let paused = meshOverlay.pausedUids(cloud: cloudLocations)
         let meshByUid = MeshFixAttribution.attribute(mesh?.nodeFixes ?? [:], roster: meshRoster, nowMs: now)
-        locations = LocationMerge.merge(cloud: cloudLocations, relayed: relayedFixes, mesh: meshByUid, myUid: myUid, nowMs: now)
+            .filter { !paused.contains($0.key) }
+        let merged = LocationMerge.merge(cloud: cloudLocations, relayed: relayedFixes.filter { !paused.contains($0.key) },
+                                         mesh: meshByUid, myUid: myUid, nowMs: now)
+        locations = EventOverlay.hidePaused(merged, uids: paused)
         updateRate()
         watchProfiles(locations.keys)
         meshRelay?.fixesChanged()
@@ -187,14 +221,96 @@ extension CrewModel {
         let now = Self.nowMs()
         return RelayPlanner.Inputs(fixes: MeshFixAttribution.attribute(runtime.nodeFixes, roster: meshRoster, nowMs: now),
                                    cloud: cloudLocations, relayed: relayedFixes, myUid: myUid, nowMs: now,
-                                   relayEnabled: meshConfig.relay, cloudConnected: cloudConnected)
+                                   relayEnabled: meshConfig.relay, cloudConnected: cloudConnected,
+                                   pausedUids: meshOverlay.pausedUids(cloud: cloudLocations))
+    }
+
+    // MARK: Events
+
+    /// `MeshEvents` heard or sent something: the statuses, the feed and (a pause) the positions follow.
+    private func overlayChanged(_ overlay: EventOverlay) {
+        let pausedBefore = meshOverlay.paused
+        meshOverlay = overlay
+        remergeIntents()
+        if overlay.paused != pausedBefore { remergeLocations() }
+    }
+
+    /// `intents` from the cloud, the relayed copies and what this phone heard, tombstones dropped.
+    func remergeIntents() {
+        intents = IntentMerge.visible(IntentMerge.merge(cloud: cloudIntents, relayed: relayedIntents,
+                                                        overlay: meshOverlay.statuses, nowMs: Self.nowMs()))
+    }
+
+    /// The feed as shown: cloud and local entries deduped, newest first, premade codes rendered.
+    var feedItems: [FeedItem] {
+        let names = profiles.mapValues(\.displayName)
+        return EventFeed.merge(cloud: cloudFeed, local: meshOverlay.feed).map { EventFeed.render($0, catalogue: .starter, names: names) }
+    }
+
+    /// Feed entries newer than the last time the feed was open on this phone, for the badge.
+    var unreadFeedCount: Int { feedItems.filter { $0.at > lastSeenFeedAt && $0.uid != myUid }.count }
+
+    func markFeedSeen() {
+        guard let gid = groupId else { return }
+        // Never past now: an entry with a skewed future `at` would otherwise hide real ones for up to 10 min.
+        lastSeenFeedAt = max(lastSeenFeedAt, min(feedItems.first?.at ?? 0, Self.nowMs()))
+        UserDefaults.standard.set(lastSeenFeedAt, forKey: Self.feedSeenKey(gid))
+    }
+
+    private static func feedSeenKey(_ groupId: String) -> String { "feedSeenAt.\(groupId)" }
+
+    /// The one fan-out for a change of my status: the cloud write (queued offline by the SDK), the local overlay (so
+    /// the screens show it before the echo) and, when the crew carries chat and the node is ready, the mesh event with
+    /// the same `at`. The phone's wall clock, never a server time: every copy must reconcile on one clock.
+    func applyStatusChange(_ change: StatusChange) {
+        guard let gid = groupId else { return }
+        let write = change.cloudWrite
+        meshEvents?.noteMine(change)
+        Task { [store] in
+            do { try await store.setIntent(groupId: gid, ref: change.ref, status: write.status, etaAt: write.etaAt, at: write.at) }
+            catch { NSLog("[Festy] setIntent failed: %@", Self.describe(error)) }
+        }
+        if let plan = change.meshEvent(chat: meshConfig.chat, meshReady: mesh?.isCrewReady == true), let mesh {
+            Task { await mesh.sendEvent(plan, sentAtMs: change.at) }
+        }
+    }
+
+    /// Sharing paused or resumed, told to the crew over the mesh (the cloud learns it from my `live/` entry).
+    /// Not gated on the node being ready: the engine queues it (paused and resumed supersede each other, so a
+    /// toggle costs nothing) and `onCrewReady` sends the current pause again, so friends never keep showing a paused
+    /// member because the link happened to be down at the tap.
+    func announceSharing(_ state: SharingState) {
+        guard meshConfig.chat != .off, let mesh else { return }
+        Task { await mesh.sendSharing(paused: state == .paused, sentAtMs: Self.nowMs()) }
+    }
+
+    /// Whether a premade message can go now (one per 30 s, and the ref must be sendable).
+    func quickMessageAllowed(nowMs: Int64) -> Bool { MessageSend.allowed(lastSentMs: lastMessageSentMs, nowMs: nowMs) }
+
+    /// A premade message: my own `feed/` write (the record, whether or not a node is ready), the local feed, and the
+    /// MESSAGE event when the mesh can carry it.
+    func sendQuickMessage(code: Int, ref: String?) {
+        guard let gid = groupId, meshConfig.enabled, meshConfig.chat != .off else { return }
+        let now = Self.nowMs()
+        let send = MessageSend(code: code, ref: ref, at: now)
+        guard send.isSendable, quickMessageAllowed(nowMs: now) else { return }
+        lastMessageSentMs = now
+        let entry = send.feedEntry(uid: myUid)
+        meshEvents?.noteMine(entry)
+        Task { [store] in
+            do { try await store.publishFeed(entry, key: entry.key, groupId: gid) }
+            catch { NSLog("[Festy] feed write failed: %@", Self.describe(error)) }
+        }
+        if let mesh, mesh.isCrewReady { Task { await mesh.sendMessage(code: code, ref: ref, sentAtMs: now) } }
     }
 
     // MARK: Roster
 
     /// An announce heard over the air claims `node` for `uid`. The cloud's claim for a node still wins (`MeshRoster`).
     private func applyMeshRosterAnnounce(node: UInt32, uid: String, at: Int64) {
-        guard let storage = meshStorage else { return }
+        // The uid becomes a Firebase path segment (relayed fixes, statuses, the feed, profiles): an insider's
+        // announce with `.`, `/` or `#` in it would throw in the SDK or write under someone else, so it is dropped here.
+        guard MeshUid.isValid(uid), let storage = meshStorage else { return }
         let before = meshRoster
         meshRoster.apply(uid: uid, nodeNum: node, at: at, source: .mesh)
         guard meshRoster != before else { return }
@@ -206,6 +322,7 @@ extension CrewModel {
     private func rosterChanged() {
         mesh?.setKnownNodes(Set(meshRoster.entries.map(\.nodeNum)))
         remergeLocations()
+        meshEvents?.rosterChanged()
     }
 
     /// `-mockMesh`: the friends' phones publish once and then lose service, so the mesh fixes that follow are the

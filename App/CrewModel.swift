@@ -47,7 +47,7 @@ final class CrewModel {
     private(set) var status: String?
     private(set) var locationDenied = false
     private(set) var pins: [String: Pin] = [:]
-    private(set) var intents: [String: [String: Intent]] = [:]      // ref -> uid -> intent
+    var intents: [String: [String: Intent]] = [:]                   // ref -> uid -> intent; set by the merge in CrewModel+Mesh
     private(set) var movingPinId: String?
     private(set) var myLocation: CLLocation?
     private(set) var myHeading: Double?                 // degrees clockwise from true north; nil without a compass
@@ -76,6 +76,16 @@ final class CrewModel {
     @ObservationIgnored var cloudConnected = true
     @ObservationIgnored var meshRelay: MeshRelay?
     @ObservationIgnored var myLocationDirector: MyLocationDirector?
+    /// Events (Phase 8): the cloud's `intents` snapshot, the relayed copies and what this phone heard merge into
+    /// `intents`; the cloud feed and the local feed into `feedItems`.
+    @ObservationIgnored var cloudIntents: [String: [String: Intent]] = [:]
+    @ObservationIgnored var relayedIntents: [String: [String: RelayedIntent]] = [:]
+    var cloudFeed: [String: FeedEntry] = [:]
+    var meshOverlay = EventOverlay()
+    @ObservationIgnored var meshEvents: MeshEvents?
+    /// The newest feed entry seen on this phone, per crew (UserDefaults); the badge counts what is newer.
+    var lastSeenFeedAt: Int64 = 0
+    var lastMessageSentMs: Int64?
     #if DEBUG
     @ObservationIgnored var mockMeshWorld: MockMeshWorld?
     #endif
@@ -273,7 +283,7 @@ final class CrewModel {
         stopMesh()
         profileTasks.values.forEach { $0.cancel() }
         profileTasks = [:]
-        locations = [:]; pins = [:]; intents = [:]; groupPlan = [:]; memberPlans = [:]; navTarget = nil
+        locations = [:]; pins = [:]; intents = [:]; cloudIntents = [:]; groupPlan = [:]; memberPlans = [:]; navTarget = nil
         festivals.deactivate()
     }
 
@@ -303,7 +313,10 @@ final class CrewModel {
         }
         intentsTask?.cancel()
         intentsTask = Task { [store] in
-            for await snapshot in store.intents(groupId: crew.groupId) { self.intents = Self.visibleIntents(snapshot) }
+            for await snapshot in store.intents(groupId: crew.groupId) {
+                self.cloudIntents = snapshot
+                self.remergeIntents()
+            }
         }
         planTasks.forEach { $0.cancel() }
         planTasks = [
@@ -484,7 +497,7 @@ final class CrewModel {
             _ = try await store.savePlan(item, id: editing?.itemId, mine: editing.map { $0.owner != .crew } ?? mine, groupId: gid)
             // Planning to be somewhere yourself means you're going there (a lineup set is left out: that would go stale).
             if mine, editing?.item.setId == nil, let place, myStatus(for: place) == nil {
-                try? await store.setIntent(groupId: gid, ref: place.string, status: .going, etaAt: nil)
+                applyStatusChange(StatusChange(ref: place.string, status: .going, at: Self.nowMs()))
             }
         }
     }
@@ -592,7 +605,7 @@ final class CrewModel {
                           meetAt: meetAt.map { Int64($0.timeIntervalSince1970 * 1000) }, createdBy: myUid)
             let id = try await store.createPin(pin, groupId: gid)
             // The person who drops a pin is going to it, which is what "who's going" is for.
-            try? await store.setIntent(groupId: gid, ref: Pin.ref(id), status: .going, etaAt: nil)
+            applyStatusChange(StatusChange(ref: Pin.ref(id), status: .going, at: Self.nowMs()))
         }
     }
 
@@ -639,15 +652,17 @@ final class CrewModel {
 
     /// A `cleared` entry is a tombstone kept for reconciliation; to the screens it is no status at all.
     static func visibleIntents(_ snapshot: [String: [String: Intent]]) -> [String: [String: Intent]] {
-        snapshot.compactMapValues { byUid in
-            let visible = byUid.filter { $0.value.status != .cleared }
-            return visible.isEmpty ? nil : visible
-        }
+        IntentMerge.visible(snapshot)
     }
 
+    /// Going, maybe, here, checked in, or nil to clear: one fan-out to the cloud, the overlay and the mesh.
     func setMyStatus(_ status: IntentStatus?, for place: PlaceRef) async {
-        guard let gid = groupId else { return }
-        await run { [self] in try await store.setIntent(groupId: gid, ref: place.string, status: status, etaAt: nil) }
+        applyStatusChange(StatusChange(ref: place.string, status: status, at: Self.nowMs()))
+    }
+
+    /// "Check in" on a meetup pin: one tap, no distance check (the host may well be inside a tent the GPS can't place).
+    func checkIn(at place: PlaceRef) {
+        applyStatusChange(StatusChange(ref: place.string, status: .checkedIn, at: Self.nowMs()))
     }
 
     /// Everyone with a status on this place, checked in/here first.
@@ -667,18 +682,18 @@ final class CrewModel {
 
     /// If a pin I was "here" at is moved away from me, I'm no longer here.
     private func reconcileMovedPins(old: [String: Pin], new: [String: Pin]) {
-        guard let gid = groupId else { return }
+        guard groupId != nil else { return }
         for (id, pin) in new {
             guard let before = old[id], myStatus(for: .pin(id)) == .here,
                   Navigation.distance(from: before.coordinate, to: pin.coordinate) > 5 else { continue }
             let stillThere = myLocation.map { Navigation.distance(from: $0.coordinate, to: pin.coordinate) <= Arrival.radiusMeters } ?? false
-            if !stillThere { Task { [store] in try? await store.setIntent(groupId: gid, ref: Pin.ref(id), status: .going, etaAt: nil) } }
+            if !stillThere { applyStatusChange(StatusChange(ref: Pin.ref(id), status: .going, at: Self.nowMs())) }
         }
     }
 
     /// Flips "going" to "here" when a fix lands at the spot.
     private func checkArrival(_ fix: CLLocation) {
-        guard let gid = groupId else { return }
+        guard groupId != nil else { return }
         let mine = intents.compactMapValues { $0[myUid] }
         var targets = pins.map { ArrivalTarget(ref: Pin.ref($0.key), coordinate: $0.value.coordinate, radius: Arrival.radiusMeters) }
         // Only venues I said I'm going to are checked, not every point of interest on every fix.
@@ -690,9 +705,8 @@ final class CrewModel {
         }
         let arrived = Arrival.arrivedRefs(fix: fix.coordinate, accuracy: fix.horizontalAccuracy >= 0 ? fix.horizontalAccuracy : nil,
                                           targets: targets, myIntents: mine)
-        for ref in arrived {
-            Task { [store] in try? await store.setIntent(groupId: gid, ref: ref, status: .here, etaAt: nil) }
-        }
+        let now = Self.nowMs()
+        for ref in arrived { applyStatusChange(StatusChange(ref: ref, status: .here, at: now)) }
     }
 
     // MARK: Publishing
@@ -703,6 +717,7 @@ final class CrewModel {
         if state == .paused {
             send(LiveLocation(sharing: .paused, online: true, lastSeen: Self.nowMs()))   // no coordinates while paused
         }
+        announceSharing(state)
     }
 
     /// 60 s heartbeat while still, so "last seen" stays fresh (iOS sends no updates when stationary).

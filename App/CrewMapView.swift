@@ -15,6 +15,14 @@ struct CrewMapView: View {
     #else
     @State private var showMesh = false
     #endif
+    // `-mockOpenFeed` / `-mockOpenQuickMessage` (DEBUG) open the two event sheets at once for headless screenshots.
+    #if DEBUG
+    @State private var showFeed = ProcessInfo.processInfo.arguments.contains("-mockOpenFeed")
+    @State private var showQuickMessage = ProcessInfo.processInfo.arguments.contains("-mockOpenQuickMessage")
+    #else
+    @State private var showFeed = false
+    @State private var showQuickMessage = false
+    #endif
     @State private var fittedFestivalKey: String?
     @State private var headingUp = false          // false: north is up; true: the map turns to the way you face
     @State private var draft: PinDraft?
@@ -47,6 +55,8 @@ struct CrewMapView: View {
                     .presentationBackgroundInteraction(.enabled(upThrough: .height(UserCardView.summaryHeight)))
             }
             .sheet(isPresented: $showRoster) { rosterSheet }
+            .sheet(isPresented: $showFeed) { CrewFeedView(model: model).presentationDetents([.medium, .large]) }
+            .sheet(isPresented: $showQuickMessage) { QuickMessageSheet(model: model) }
             .sheet(isPresented: Binding(get: { showMesh && model.mesh != nil }, set: { showMesh = $0 })) {
                 if let mesh = model.mesh { MeshPairingView(model: model, mesh: mesh) }
             }
@@ -139,6 +149,26 @@ struct CrewMapView: View {
                         .background(.regularMaterial, in: Circle()).shadow(radius: 2)
                 }
                 .accessibilityLabel("Festival map")
+            }
+            if model.meshConfig.enabled, model.meshConfig.chat != .off {
+                // The crew feed (premade messages) with what landed since it was last open, and a quick message to send.
+                Button { showFeed = true } label: {
+                    Image(systemName: "bubble.left.and.bubble.right").font(.title3).padding(14)
+                        .background(.regularMaterial, in: Circle()).shadow(radius: 2)
+                        .overlay(alignment: .topTrailing) {
+                            if model.unreadFeedCount > 0 {
+                                Text("\(model.unreadFeedCount)").font(.caption2.bold()).foregroundStyle(.white)
+                                    .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
+                                    .background(.red, in: Capsule())
+                            }
+                        }
+                }
+                .accessibilityLabel(model.unreadFeedCount > 0 ? "Crew feed, \(model.unreadFeedCount) new" : "Crew feed")
+                Button { showQuickMessage = true } label: {
+                    Image(systemName: "text.bubble").font(.title3).padding(14)
+                        .background(.regularMaterial, in: Circle()).shadow(radius: 2)
+                }
+                .accessibilityLabel("Quick message")
             }
             if let mesh = model.mesh {
                 // The LoRa node: green once the link is up, so the map says at a glance whether the mesh is listening.

@@ -62,6 +62,14 @@ final class RelayPlannerTests: XCTestCase {
         XCTAssertTrue(RelayPlanner.plan(inputs(["ava": fix(age: minute)], connected: false)).isEmpty)
     }
 
+    func testSkipsAUidPausedOverTheMesh() {
+        var inputs = inputs(["ava": fix(age: minute), "milo": fix(node: 0x1002, age: minute)])
+        inputs.pausedUids = ["ava"]
+        let planned = RelayPlanner.plan(inputs)
+        XCTAssertNil(planned["ava"])
+        XCTAssertNotNil(planned["milo"])
+    }
+
     func testNeverPlansMyOwnUid() {
         let planned = RelayPlanner.plan(inputs(["me": fix(age: minute), "ava": fix(node: 0x1002, age: minute)]))
         XCTAssertNil(planned["me"])

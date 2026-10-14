@@ -8,7 +8,9 @@ import FestyCore
 /// with no Bluetooth and no backend. Two more members exercise Phase 7: Kai has no node (a phone-only member, the
 /// "third phone" that only ever sees the cloud and `relayed/`), and Noah's node 0x1004 is not in the cloud roster and
 /// his phone is offline, so he is known only from his roster announce (the stranger rule fires) and his fixes are the
-/// ones this phone relays. `-mockMeshUnpaired` starts with a factory node to pair and set up instead.
+/// ones this phone relays. Phase 8 scripts events over the same node: Zoe going to the seeded meetup pin (tick 3) and
+/// here (tick 6), Milo's premade message 1 (tick 4), Noah pausing his sharing (tick 5), each 3 s apart from launch.
+/// `-mockMeshUnpaired` starts with a factory node to pair and set up instead.
 /// Everything here is fake (a fixed demo key, a fixed PIN) and lives under `Mesh-Mock/` and an in-memory secret store.
 final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("-mockMesh") }
@@ -38,6 +40,8 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
     static let stranded = (uid: "friend-noah", name: "Noah", color: "#A78BFA", node: SimulatedNode.Friend(nodeNum: 0x1004, longName: "Noah", shortName: "NOA"))
     /// The phone-only member.
     static let phoneOnly = (uid: "friend-kai", name: "Kai", color: "#34D399")
+    /// The meetup pin the scripted events are about, created by `seed` (the mock store picks the id).
+    static var meetupPinId: String?
 
     let node: SimulatedNode
     private let link: SimulatedLink
@@ -82,6 +86,9 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
             // The invite in the (in-memory) secret store belongs to this crew.
             UserDefaults.standard.set(groupId, forKey: groupKey)
         }
+        let pin = Pin(kind: .meetup, title: "Meet at the big tree", lat: center.lat + 0.0006, lng: center.lng + 0.0004,
+                      icon: "tent.fill", meetAt: now + 30 * 60_000, createdBy: MockLocationStore.meUid)
+        Task { meetupPinId = try? await store.createPin(pin, groupId: groupId) }
     }
 
     /// The friends stroll in slow circles (a few metres every tick) and the own node reports its fix, drifting a little
@@ -112,6 +119,7 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
                     let own = Double(tick) / 40 * .pi
                     node.setOwnPosition(lat: Self.center.lat + 0.0003 * sin(own), lng: Self.center.lng + 0.0004 * cos(own), satsInView: 8)
                 }
+                Self.scriptedEvent(tick: tick, node: node)
                 tick += 1
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
@@ -122,6 +130,23 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
         walk?.cancel()
         walk = nil
         node.stop()
+    }
+
+    /// The friends' events, as their phones would have sealed them (`sentAtMs` 0 is stamped with the node's clock).
+    private static func scriptedEvent(tick: Int, node: SimulatedNode) {
+        let zoe = friends[2].node.nodeNum, milo = friends[1].node.nodeNum
+        switch tick {
+        case 3:
+            if let id = meetupPinId { node.receiveEvent(from: zoe, event: EventMessage(kind: .going, ref: MeshRef.pin(id), etaMin: 12)) }
+        case 4:
+            node.receiveEvent(from: milo, event: EventMessage(kind: .message, code: 1))
+        case 5:
+            node.receiveEvent(from: stranded.node.nodeNum, event: EventMessage(kind: .sharingPaused))
+        case 6:
+            if let id = meetupPinId { node.receiveEvent(from: zoe, event: EventMessage(kind: .here, ref: MeshRef.pin(id))) }
+        default:
+            break
+        }
     }
 
     /// The same calls the sheet's buttons make, in the order a user would make them.

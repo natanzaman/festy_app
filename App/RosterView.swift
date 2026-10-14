@@ -6,6 +6,7 @@ import FestyCore
 struct RosterView: View {
     let model: CrewModel
     let onSelect: (String) -> Void                    // start guidance to this member
+    @State private var showFeed = false
 
     var body: some View {
         NavigationStack {
@@ -22,6 +23,15 @@ struct RosterView: View {
             }
             .navigationTitle("Crew")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if model.meshConfig.enabled, model.meshConfig.chat != .off {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { showFeed = true } label: { Label("Feed", systemImage: "bubble.left.and.bubble.right") }
+                            .badge(model.unreadFeedCount)
+                    }
+                }
+            }
+            .sheet(isPresented: $showFeed) { CrewFeedView(model: model) }
         }
     }
 

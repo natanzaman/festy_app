@@ -340,8 +340,11 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
 
     /// One listener per stream; a refused read ends the stream rather than hanging it.
     private func observe<T>(_ path: String, _ transform: @escaping (DataSnapshot) -> T) -> AsyncStream<T> {
+        observe(db.reference(withPath: path), transform)
+    }
+
+    private func observe<T>(_ ref: DatabaseQuery, _ transform: @escaping (DataSnapshot) -> T) -> AsyncStream<T> {
         AsyncStream { continuation in
-            let ref = db.reference(withPath: path)
             let handle = ref.observe(.value, with: { continuation.yield(transform($0)) },
                                      withCancel: { _ in continuation.finish() })
             continuation.onTermination = { _ in ref.removeObserver(withHandle: handle) }
@@ -423,7 +426,9 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
     }
 
     func feed(groupId: String) -> AsyncStream<[String: FeedEntry]> {
-        observe("feed/\(groupId)") { Self.decodeChildren(FeedEntry.self, of: $0) }
+        // `feed/` is create-only and never pruned: read only the newest 200 (the UI's cap) by key, which sorts by uid
+        // then `at`; close enough for a crew feed, and the whole node is never downloaded on every change.
+        observe(db.reference(withPath: "feed/\(groupId)").queryLimited(toLast: 200)) { Self.decodeChildren(FeedEntry.self, of: $0) }
     }
 
     func publishFeed(_ entry: FeedEntry, key: String, groupId: String) async throws {
