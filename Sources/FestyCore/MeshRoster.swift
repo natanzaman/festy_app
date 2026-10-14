@@ -25,8 +25,10 @@ public struct MeshRoster: Codable, Equatable, Sendable {
     }
 
     /// Records that `uid` carries `nodeNum`. Per node the newest claim wins, except that a cloud entry (the member's own
-    /// write) always beats an over-the-air announce, which anyone on the channel could have sent.
+    /// write) always beats an over-the-air announce, which anyone on the channel could have sent. A cloud claim also
+    /// states the member's current node, so it drops their entries on other nodes; an announce only adds.
     public mutating func apply(uid: String, nodeNum: UInt32, at: Int64, source: Source) {
+        if source == .cloud { entries.removeAll { $0.uid == uid && $0.nodeNum != nodeNum } }
         let new = Entry(nodeNum: nodeNum, uid: uid, at: at, source: source)
         if let i = entries.firstIndex(where: { $0.nodeNum == nodeNum }) {
             let old = entries[i]

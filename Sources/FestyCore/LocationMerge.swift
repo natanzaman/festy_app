@@ -7,6 +7,8 @@ public enum LocationMerge {
     public static let futureToleranceMs: Int64 = 120_000
     /// Older than this and a mesh or relayed fix is history, even with no cloud entry at all.
     public static let maxAgeMs: Int64 = 24 * 3600_000
+    /// A cloud entry that is online and was seen this recently is their own phone talking (same window as `RelayPolicy`).
+    public static let presenceWindowMs: Int64 = 90_000
 
     /// - Parameters:
     ///   - cloud: `live/$gid`, keyed by uid.
@@ -54,8 +56,9 @@ public enum LocationMerge {
             return c
         }
         var candidates: [Candidate] = []
-        if let cloud, cloud.coordinate != nil {
-            candidates.append(.cloud(cloud, cloud.fixTs ?? cloud.ts ?? 0))
+        // `ts` is the write time (a heartbeat restamps it), so an entry with coordinates but no `fixTs` has no usable time.
+        if let cloud, cloud.coordinate != nil, let fixTs = cloud.fixTs {
+            candidates.append(.cloud(cloud, fixTs))
         }
         let window = (nowMs - maxAgeMs)...(nowMs + futureToleranceMs)
         if let mesh {
@@ -77,11 +80,23 @@ public enum LocationMerge {
             return c
         case .mesh(let fix, let t):
             // No presence travels over the radio: offline/background until their own phone says otherwise.
-            return LiveLocation(lat: fix.lat, lng: fix.lng, acc: nil, fixTs: t, ts: fix.receivedAtMs, sharing: .live,
-                                online: false, lastSeen: fix.receivedAtMs, foreground: false, source: .mesh)
+            return withPresence(from: cloud, nowMs: nowMs,
+                                LiveLocation(lat: fix.lat, lng: fix.lng, acc: nil, fixTs: t, ts: fix.receivedAtMs, sharing: .live,
+                                             online: false, lastSeen: fix.receivedAtMs, foreground: false, source: .mesh))
         case .relayed(let fix, let t):
-            return LiveLocation(lat: fix.lat, lng: fix.lng, acc: nil, fixTs: t, ts: fix.ts, sharing: .live,
-                                online: false, lastSeen: fix.ts, foreground: false, source: .relayed)
+            return withPresence(from: cloud, nowMs: nowMs,
+                                LiveLocation(lat: fix.lat, lng: fix.lng, acc: nil, fixTs: t, ts: fix.ts, sharing: .live,
+                                             online: false, lastSeen: fix.ts, foreground: false, source: .relayed))
         }
+    }
+
+    /// Presence carry-over: when a mesh or relayed fix wins but the cloud entry is online and was seen within
+    /// `presenceWindowMs`, their phone is still publishing (just with an older fix, e.g. indoors), so the result keeps
+    /// the cloud `online`, `foreground` and `lastSeen`; position, `fixTs` and `source` stay the winner's.
+    private static func withPresence(from cloud: LiveLocation?, nowMs: Int64, _ result: LiveLocation) -> LiveLocation {
+        guard let cloud, cloud.online, let seen = cloud.lastSeen, nowMs - seen <= presenceWindowMs else { return result }
+        var r = result
+        r.online = cloud.online; r.foreground = cloud.foreground; r.lastSeen = cloud.lastSeen
+        return r
     }
 }

@@ -27,12 +27,21 @@ public struct MeshConfig: Codable, Equatable, Sendable {
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? Self.fallback.enabled
         chat = try c.decodeIfPresent(ChatLevel.self, forKey: .chat) ?? Self.fallback.chat
         relay = try c.decodeIfPresent(Bool.self, forKey: .relay) ?? Self.fallback.relay
-        if let map = try c.decodeIfPresent([String: Bool].self, forKey: .premade) {
-            premade = Set(map.compactMap { $0.value ? Int($0.key) : nil })
-        } else {
-            premade = nil
-        }
+        premade = try Self.decodePremade(from: c)
         updatedAt = try c.decodeIfPresent(Int64.self, forKey: .updatedAt) ?? 0
+    }
+
+    /// The RTDB iOS SDK hands an object whose keys are all small integers over as an array padded with nulls
+    /// (`{"1": true}` arrives as `[null, true]`), so the index is the code in that form.
+    private static func decodePremade(from c: KeyedDecodingContainer<CodingKeys>) throws -> Set<Int>? {
+        do {
+            guard let map = try c.decodeIfPresent([String: Bool].self, forKey: .premade) else { return nil }
+            return Set(map.compactMap { $0.value ? Int($0.key) : nil })
+        } catch DecodingError.typeMismatch {
+            let list = try c.decode([Bool?].self, forKey: .premade)
+            let codes = Set(list.enumerated().compactMap { $0.element == true ? $0.offset : nil })
+            return codes.isEmpty ? nil : codes
+        }
     }
 
     public func encode(to encoder: Encoder) throws {

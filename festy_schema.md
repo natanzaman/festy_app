@@ -232,7 +232,7 @@ Offline writes already work through the SDK's local cache; true no-signal mode a
 | nodeNum | number | Integer 1 to 4294967295 (the node's 32-bit id) |
 | updatedAt | number | Server timestamp |
 
-`relayed/$gid/$uid` — the newest fix heard over the mesh for member `$uid`. Members read. Any member writes it for **another** member (`auth.uid != $uid`, and `$uid` must be a member); your own position comes only from `live/`. Relay attribution is honest-insider only (any member could forge a fix; accepted, see the plan).
+`relayed/$gid/$uid` — the newest fix heard over the mesh for member `$uid`. Members read. Any member writes it for **another** member (`auth.uid != $uid`, and `$uid` must be a member); your own position comes only from `live/`. Writes by others must carry data (they cannot delete); only the subject `$uid` may delete their own entry (done when leaving the crew), so delete-and-recreate cannot bypass the forward-only `fixTs`. Relay attribution is honest-insider only (any member could forge a fix; accepted, see the plan).
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -243,7 +243,7 @@ Offline writes already work through the SDK's local cache; true no-signal mode a
 | relayedBy | string | Must equal the writer's uid |
 | ts | number | Server timestamp |
 
-`relayedIntents/$gid/$ref/$uid` — a status event heard over the mesh for member `$uid` on a pin or venue ref (`$ref` has the same `pin:`/`poi:` format as `intents`). Same read and write rules as `relayed`. The app merges it with `intents` by `at`.
+`relayedIntents/$gid/$ref/$uid` — a status event heard over the mesh for member `$uid` on a pin or venue ref (`$ref` has the same `pin:`/`poi:` format as `intents`). Same read and write rules as `relayed` (only the subject deletes). The app merges it with `intents` by `at`.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -279,11 +279,11 @@ Everything under a crew is readable only by that crew's members, and each member
 | `groups/$gid/meshConfig` | Members | Owner |
 | `config/mesh` | Any signed-in user | Nobody (console / Admin SDK) |
 | `live/$gid/$uid` | Members | That member |
-| `relayed/$gid/$uid` | Members | Any other member, for a member; `relayedBy` = self, `fixTs` strictly newer |
+| `relayed/$gid/$uid` | Members | Any other member, for a member (writes only, no deletes); `relayedBy` = self, `fixTs` strictly newer; the subject may delete their own |
 | `meshNodes/$gid/$uid` | Members | That member (incl. delete) |
 | `pins/$gid/$pinId` | Members | Any member creates; creator or owner edits |
 | `intents/$gid/$ref/$uid` | Members | That member |
-| `relayedIntents/$gid/$ref/$uid` | Members | Any other member, for a member; `relayedBy` = self, `at` never decreases |
+| `relayedIntents/$gid/$ref/$uid` | Members | Any other member, for a member (writes only, no deletes); `relayedBy` = self, `at` never decreases; the subject may delete their own |
 | `feed/$gid/$key` | Members | Any member, create-only; `uid` is a member, key starts with `uid_` |
 | `groupPlan/$gid/$itemId` | Members | Any member |
 | `memberPlans/$gid/$uid/$itemId` | Members | That member |

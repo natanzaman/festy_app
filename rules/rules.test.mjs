@@ -391,6 +391,7 @@ test('meshKey: the owner creates it once and may delete it; members read, nobody
   await assertSucceeds(get(ref(as('bob'), `groups/${GID}/meshKey`)));
   await assertFails(get(ref(as('carol'), `groups/${GID}/meshKey`)));                                              // not a member
   await assertSucceeds(remove(ref(as('alice'), `groups/${GID}/meshKey`)));                                        // reset
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshKey`), INVITE.replace('0a1b2c3d', '0A1B2C3D')));      // id is lowercase hex
   await assertFails(set(ref(as('bob'), `groups/${GID}/meshKey`), INVITE));                                        // members cannot
   await assertFails(set(ref(anonymousAccount(), `groups/${GID}/meshKey`), INVITE));
   await assertFails(set(ref(as('alice'), `groups/${GID}/meshKey`), INVITE.replace('festymesh://', 'https://')));
@@ -471,6 +472,7 @@ test('relayed: a member uploads a fix heard for another member; never their own,
   await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ src: 'phone', fixTs: Date.now() })));
   await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ extra: 1, fixTs: Date.now() })));
   await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ lat: 91, fixTs: Date.now() })));
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ lng: -181, fixTs: Date.now() })));
   await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ acc: -1, fixTs: Date.now() })));
   await assertSucceeds(get(ref(as('alice'), `relayed/${GID}`)));
   await assertFails(get(ref(as('carol'), `relayed/${GID}`)));
@@ -490,6 +492,38 @@ test('relayed: fixTs must be fresh, not from the future, and newer than what is 
   await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ fixTs: 'now' })));
 });
 
+test('relayed: only the subject deletes their own copy; a relayer cannot delete and recreate to dodge the forward-only fixTs', async () => {
+  await join('bob', CODE);
+  await join('carol', CODE);
+  const t = Date.now() - 30_000;
+  await set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ fixTs: t }));
+  await set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ at: t }));
+  await assertFails(remove(ref(as('bob'), `relayed/${GID}/alice`)));                                           // not even the relayer who wrote it
+  await assertFails(remove(ref(as('carol'), `relayed/${GID}/alice`)));
+  await assertFails(remove(ref(as('carol'), `relayedIntents/${GID}/pin:p1/alice`)));
+  await assertFails(set(ref(as('carol'), `relayed/${GID}/alice`), relayed({ fixTs: t - 1000, relayedBy: 'carol' })));         // still forward-only
+  await assertFails(set(ref(as('carol'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ at: t - 1, relayedBy: 'carol' })));
+  await assertSucceeds(remove(ref(as('alice'), `relayed/${GID}/alice`)));
+  await assertSucceeds(remove(ref(as('alice'), `relayedIntents/${GID}/pin:p1/alice`)));
+  await assertFails(set(ref(as('alice'), `relayed/${GID}/alice`), relayed({ relayedBy: 'alice' })));            // deleting is all they may do to it
+  await assertSucceeds(set(ref(as('carol'), `relayed/${GID}/alice`), relayed({ fixTs: t - 1000, relayedBy: 'carol' })));      // a fresh start after the subject cleared it
+});
+
+test('leaving also removes the relayed copy of me in the same update', async () => {
+  await join('bob', CODE);
+  await set(ref(as('bob'), `live/${GID}/bob`), fix());
+  await set(ref(as('alice'), `relayed/${GID}/bob`), relayed({ relayedBy: 'alice' }));
+  await assertSucceeds(update(ref(as('bob')), {
+    [`groups/${GID}/members/bob`]: null,
+    [`userGroups/bob/${GID}`]: null,
+    [`live/${GID}/bob`]: null,
+    [`meshNodes/${GID}/bob`]: null,
+    [`relayed/${GID}/bob`]: null,
+  }));
+  const snap = await get(ref(as('alice'), `relayed/${GID}/bob`));
+  assert.equal(snap.exists(), false);
+});
+
 const relayedIntent = (extra = {}) => ({ status: 'going', at: Date.now() - 30_000, relayedBy: 'bob', ts: serverTimestamp(), ...extra });
 
 test('relayedIntents: same membership rules as relayed, with the intent ref and status checked', async () => {
@@ -503,6 +537,7 @@ test('relayedIntents: same membership rules as relayed, with the intent ref and 
   await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ ts: 5 })));
   await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/not a ref/alice`), relayedIntent()));
   await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ status: 'gone' })));
+  await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ etaAt: 'soon' })));
   await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ extra: 1 })));
   await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ at: Date.now() + 11 * 60_000 })));
   await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ at: Date.now() - 25 * hour })));

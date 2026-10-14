@@ -145,12 +145,13 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
     func leaveCrew(groupId: String, uid: String) async throws {
         // A pending onDisconnect write would be denied (and could resurrect a partial entry) once I'm not a member.
         try await db.reference(withPath: "live/\(groupId)/\(uid)").cancelDisconnectOperations()
-        // One multi-path delete: membership, my index entry and my live fix.
+        // One multi-path delete: membership, my index entry, my live fix, my mesh node and my relayed fix.
         try await db.reference().updateChildValues([
             "groups/\(groupId)/members/\(uid)": NSNull(),
             "userGroups/\(uid)/\(groupId)": NSNull(),
             "live/\(groupId)/\(uid)": NSNull(),
             "meshNodes/\(groupId)/\(uid)": NSNull(),
+            "relayed/\(groupId)/\(uid)": NSNull(),        // only the subject may delete a relayed copy, so it goes with me
         ])
     }
 
@@ -320,6 +321,16 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
         }
     }
 
+    /// An awaited write for the owner-only mesh settings: the caller (the mint flow) must know when it was refused
+    /// or failed, so the SDK error is rethrown. The completion fires once the server answers.
+    private func throwingWrite(_ ref: DatabaseReference, _ value: Any?) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            ref.setValue(value) { error, _ in
+                if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+            }
+        }
+    }
+
     /// One listener per stream; a refused read ends the stream rather than hanging it.
     private func observe<T>(_ path: String, _ transform: @escaping (DataSnapshot) -> T) -> AsyncStream<T> {
         AsyncStream { continuation in
@@ -343,7 +354,7 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
     }
 
     func setMeshKey(_ invite: String?, groupId: String) async throws {
-        quietWrite(db.reference(withPath: "groups/\(groupId)/meshKey"), invite)
+        try await throwingWrite(db.reference(withPath: "groups/\(groupId)/meshKey"), invite)
     }
 
     func meshConfig(groupId: String) -> AsyncStream<MeshConfig?> {
@@ -356,7 +367,7 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
         if let premade = config.premade {                      // premade/$code: true, as the rules validate it
             dict["premade"] = Dictionary(uniqueKeysWithValues: premade.map { (String($0), true) })
         }
-        quietWrite(db.reference(withPath: "groups/\(groupId)/meshConfig"), dict)
+        try await throwingWrite(db.reference(withPath: "groups/\(groupId)/meshConfig"), dict)
     }
 
     func globalMeshConfig() -> AsyncStream<MeshConfig?> {

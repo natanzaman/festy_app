@@ -85,6 +85,17 @@ final class MeshConfigTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(MeshConfig.self, from: Data(#"{"enabled":false,"chat":"off","relay":true,"updatedAt":1}"#.utf8)).premade)
     }
 
+    func testDecodesPremadeArrayAsTheSdkDeliversIt() throws {
+        // The RTDB iOS SDK turns {"1":true,"2":true} into [null,true,true] (small integer keys become a padded array).
+        let json = #"{"enabled":false,"chat":"off","relay":true,"premade":[null,true,true],"updatedAt":1}"#
+        let config = try JSONDecoder().decode(MeshConfig.self, from: Data(json.utf8))
+        XCTAssertEqual(config.premade, [1, 2])
+        XCTAssertFalse(config.enabled)
+        XCTAssertEqual(config.chat, .off)
+        XCTAssertNil(try JSONDecoder().decode(MeshConfig.self, from: Data(#"{"enabled":true,"chat":"off","relay":true,"premade":[],"updatedAt":1}"#.utf8)).premade)
+        XCTAssertNil(try JSONDecoder().decode(MeshConfig.self, from: Data(#"{"enabled":true,"chat":"off","relay":true,"premade":null,"updatedAt":1}"#.utf8)).premade)
+    }
+
     func testEncodesPremadeAsMapAndOmitsItWhenNil() throws {
         let data = try JSONEncoder().encode(MeshConfig(enabled: true, chat: .quick, relay: true, premade: [4], updatedAt: 9))
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -138,6 +149,17 @@ final class MeshRosterTests: XCTestCase {
         XCTAssertNil(roster.node(for: "a"))
         XCTAssertNil(roster.uid(for: 1))
         XCTAssertTrue(roster.isEmpty)
+    }
+
+    func testCloudClaimDropsTheMembersOtherNodes() {
+        var roster = MeshRoster()
+        roster.apply(uid: "a", nodeNum: 1, at: 10, source: .mesh)
+        roster.apply(uid: "a", nodeNum: 2, at: 20, source: .cloud)     // their own write names their current node
+        XCTAssertNil(roster.uid(for: 1))
+        XCTAssertEqual(roster.node(for: "a"), 2)
+        roster.apply(uid: "a", nodeNum: 3, at: 30, source: .mesh)      // an announce only adds
+        XCTAssertEqual(roster.uid(for: 2), "a")
+        XCTAssertEqual(roster.node(for: "a"), 3)
     }
 
     func testCodableRoundTrip() throws {
@@ -218,6 +240,42 @@ final class LocationMergeTests: XCTestCase {
         let alone = LocationMerge.merge(cloud: ["f": presenceOnly], relayed: [:], mesh: [:], myUid: me, nowMs: now)["f"]
         XCTAssertNotNil(alone)
         XCTAssertNil(alone?.coordinate)
+    }
+
+    func testCloudEntryWithoutFixTimeHasNoUsableTime() {
+        // `ts` is when the entry was written (a heartbeat restamps it), not when the fix was taken.
+        let noFix = cloud(fixTs: nil, lat: 10, ts: now)
+        let out = LocationMerge.merge(cloud: ["f": noFix], relayed: ["f": relayed(at: now - 3 * minute)], mesh: [:], myUid: me, nowMs: now)
+        XCTAssertEqual(out["f"]?.source, .relayed)
+        // Alone it still passes through, like a presence-only entry.
+        let alone = LocationMerge.merge(cloud: ["f": noFix], relayed: [:], mesh: [:], myUid: me, nowMs: now)["f"]
+        XCTAssertEqual(alone?.lat, 10)
+        XCTAssertEqual(alone?.source, .cloud)
+    }
+
+    func testFreshOnlinePresenceCarriesOverToAMeshOrRelayedWinner() {
+        let t = now - 5 * minute
+        let online = cloud(fixTs: t, lat: 10, online: true, lastSeen: now - 30_000, ts: now)   // foreground: true
+        let viaMesh = LocationMerge.merge(cloud: ["f": online], relayed: [:], mesh: ["f": meshFix(at: t + minute)], myUid: me, nowMs: now)["f"]
+        XCTAssertEqual(viaMesh?.source, .mesh)
+        XCTAssertEqual(viaMesh?.lat, 3)
+        XCTAssertEqual(viaMesh?.fixTs, t + minute)
+        XCTAssertEqual(viaMesh?.online, true)
+        XCTAssertEqual(viaMesh?.foreground, true)
+        XCTAssertEqual(viaMesh?.lastSeen, now - 30_000)
+        let viaRelay = LocationMerge.merge(cloud: ["f": online], relayed: ["f": relayed(at: t + minute)], mesh: [:], myUid: me, nowMs: now)["f"]
+        XCTAssertEqual(viaRelay?.source, .relayed)
+        XCTAssertEqual(viaRelay?.lat, 5)
+        XCTAssertEqual(viaRelay?.online, true)
+        XCTAssertEqual(viaRelay?.foreground, true)
+        XCTAssertEqual(viaRelay?.lastSeen, now - 30_000)
+        // Quiet for longer than the online window, or offline: no presence travels with the fix.
+        let quiet = cloud(fixTs: t, online: true, lastSeen: now - 91_000, ts: now)
+        let q = LocationMerge.merge(cloud: ["f": quiet], relayed: [:], mesh: ["f": meshFix(at: t + minute)], myUid: me, nowMs: now)["f"]
+        XCTAssertEqual(q?.online, false)
+        XCTAssertEqual(q?.foreground, false)
+        let offline = cloud(fixTs: t, online: false, lastSeen: now, ts: now)
+        XCTAssertEqual(LocationMerge.merge(cloud: ["f": offline], relayed: [:], mesh: ["f": meshFix(at: t + minute)], myUid: me, nowMs: now)["f"]?.online, false)
     }
 
     func testMyOwnEntryPassesThroughUntouched() {
@@ -430,8 +488,10 @@ final class MockLocationStoreMeshTests: XCTestCase {
         let store = MockLocationStore(now: { 1 })
         let crew = try await store.createCrew(name: "c", uid: MockLocationStore.meUid, expiresAt: 10)
         try await store.setMyMeshNode(nodeNum: 5, groupId: crew.groupId)
-        try await store.leaveCrew(groupId: crew.groupId, uid: MockLocationStore.meUid)
         var nodes = store.meshNodes(groupId: crew.groupId).makeAsyncIterator()
+        let before = await nodes.next()
+        XCTAssertEqual(before?[MockLocationStore.meUid], MeshNodeEntry(nodeNum: 5, updatedAt: 1))
+        try await store.leaveCrew(groupId: crew.groupId, uid: MockLocationStore.meUid)
         let n = await nodes.next()
         XCTAssertNil(n?[MockLocationStore.meUid])
     }
