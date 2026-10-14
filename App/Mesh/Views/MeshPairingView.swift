@@ -3,11 +3,21 @@ import MeshKit
 import FestyCore
 
 /// The Mesh sheet: the node's status, then pairing (the scan list while no node is paired) and, once paired, the crew
-/// setup of the node. A port of the MeshKit demo's Crew tab, cut down to what festy needs.
+/// setup of the node. A port of the MeshKit demo's Crew tab, cut down to what festy needs. The crew key section leads
+/// to the QR pages and, on a conflict, to the choice of key; the settings page is the owner's (read-only for others).
 struct MeshPairingView: View {
     let model: CrewModel
     let mesh: MeshRuntime
     @Environment(\.dismiss) private var dismiss
+    // `-mockOpenMeshSettings` / `-mockOpenMeshQR` (DEBUG) land on those pages at once, for headless screenshots.
+    #if DEBUG
+    @State private var showSettings = MockMeshWorld.opensSettings
+    @State private var qrMode: MeshKeyQRView.Mode? = MockMeshWorld.opensQR
+    @State private var niToken: String?
+    #else
+    @State private var showSettings = false
+    @State private var qrMode: MeshKeyQRView.Mode?
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -30,10 +40,25 @@ struct MeshPairingView: View {
                     PairedNodeSection(mesh: mesh)
                     NodeSetupView(mesh: mesh)
                 }
+                Section {
+                    Button { showSettings = true } label: {
+                        Label(model.isOwner ? "Mesh settings" : "Mesh settings (owner only)", systemImage: "gearshape")
+                    }
+                }
+                #if DEBUG
+                Section("Debug") {
+                    Button("Measure NI token size") { niToken = NITokenSpike.text(NITokenSpike.run()) }
+                    if let niToken { Text(niToken).font(.footnote) }
+                }
+                #endif
             }
             .navigationTitle("Mesh")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .navigationDestination(isPresented: $showSettings) { MeshSettingsView(model: model) }
+            .navigationDestination(item: $qrMode) { mode in
+                if let keys = model.meshKeys { MeshKeyQRView(keys: keys, mode: mode) }
+            }
         }
     }
 
@@ -51,20 +76,30 @@ struct MeshPairingView: View {
         return nil
     }
 
-    /// The crew key: minted by the owner, read by members. Nothing of the key itself is ever shown.
+    /// The crew key: minted by the owner, read by members, shown or scanned as a QR (the offline way in). Nothing of
+    /// the key itself is shown here.
     @ViewBuilder private var keySection: some View {
-        if let keys = model.meshKeys, keys.keyConflict || keys.problem != nil {
-            Section {
-                if keys.keyConflict {
-                    MeshExplanationView(explanation: Explanation(
-                        title: "This phone has a different crew key",
-                        detail: "The crew's key online is not the one saved here, so your node and your crew's nodes are on different channels.",
-                        advice: ["Choosing which key to keep comes in a later version; for now ask the crew owner"]), kind: .warning)
-                }
-                if let problem = keys.problem { MeshExplanationView(explanation: problem) }
+        if let keys = model.meshKeys, keys.keyConflict { MeshKeyConflictView(keys: keys) }
+        Section {
+            if let problem = model.meshKeys?.problem { MeshExplanationView(explanation: problem) }
+            if !mesh.hasCrewKey {
+                Label("Waiting for the crew key…", systemImage: "key").foregroundStyle(.secondary)
             }
-        } else if !mesh.hasCrewKey {
-            Section { Label("Waiting for the crew key…", systemImage: "key").foregroundStyle(.secondary) }
+            if model.meshKeys != nil {
+                // During a conflict the key saved here is not the crew's: showing it would hand friends the wrong one.
+                if mesh.hasCrewKey, model.meshKeys?.keyConflict != true {
+                    Button { qrMode = .show } label: { Label("Show QR", systemImage: "qrcode") }
+                }
+                Button { qrMode = .scan } label: { Label("Scan QR", systemImage: "qrcode.viewfinder") }
+            }
+        } header: {
+            Text("Crew key")
+        } footer: {
+            if model.meshKeys?.keyConflict == true {
+                Text("The key saved on this phone is not the crew's, so it can't be shown as a QR until the conflict is settled.")
+            } else {
+                Text("No signal? A friend in the crew can show the crew key as a QR code for you to scan.")
+            }
         }
     }
 }

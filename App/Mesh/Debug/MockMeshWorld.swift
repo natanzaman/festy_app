@@ -11,10 +11,40 @@ import FestyCore
 /// ones this phone relays. Phase 8 scripts events over the same node: Zoe going to the seeded meetup pin (tick 3) and
 /// here (tick 6), Milo's premade message 1 (tick 4), Noah pausing his sharing (tick 5), each 3 s apart from launch.
 /// `-mockMeshUnpaired` starts with a factory node to pair and set up instead.
+/// Phase 9: `-mockMeshOwner` makes me the crew owner for the mesh (otherwise a `-mockMesh` run is a member's);
+/// `-mockOpenMeshSettings`, `-mockOpenMeshQR [show]` and `-mockMeshConflict` open the Mesh sheet at launch on the
+/// settings page, the QR page (scan, or show) and the key conflict, from the usual paired start; `-mockMeshScan
+/// demo|other` hands the QR page's scan path one of the two fake invites as if the camera had read it.
+/// `-mockMeshOff` seeds the crew's `meshConfig` with the mesh off (with `-mockMeshOwner`, the owner's way back on).
 /// Everything here is fake (a fixed demo key, a fixed PIN) and lives under `Mesh-Mock/` and an in-memory secret store.
 final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("-mockMesh") }
     static var startsUnpaired: Bool { ProcessInfo.processInfo.arguments.contains("-mockMeshUnpaired") }
+    /// The map opens the Mesh sheet at launch for an unpaired start and for every flag that lands on one of its pages.
+    static var opensSheetAtLaunch: Bool { startsUnpaired || opensSettings || opensQR != nil || forcesConflict }
+    static var startsOff: Bool { ProcessInfo.processInfo.arguments.contains("-mockMeshOff") }
+    static var ownerIsMe: Bool { ProcessInfo.processInfo.arguments.contains("-mockMeshOwner") }
+    static var opensSettings: Bool { ProcessInfo.processInfo.arguments.contains("-mockOpenMeshSettings") }
+    /// `-mockOpenMeshQR` opens the scan page (the simulator has no camera); `-mockOpenMeshQR show` the show page, with
+    /// the code still hidden: a headless run never performs the reveal.
+    static var opensQR: MeshKeyQRView.Mode? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-mockOpenMeshQR") else { return nil }
+        return args.indices.contains(i + 1) && args[i + 1] == "show" ? .show : .scan
+    }
+    /// The crew's key online is `otherInvite` while this phone keeps `demoInvite`.
+    static var forcesConflict: Bool { ProcessInfo.processInfo.arguments.contains("-mockMeshConflict") }
+    /// `-mockMeshScan <value>`: `demo` and `other` stand for the two fake mock invites, so a headless run never puts
+    /// an invite on a command line; anything else is ignored.
+    static var scannedInvite: CrewInvite? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-mockMeshScan"), args.indices.contains(i + 1) else { return nil }
+        switch args[i + 1] {
+        case "demo": return demoInvite
+        case "other": return otherInvite
+        default: return nil
+        }
+    }
     /// With `-mockMeshUnpaired`: scan, pair, save a PIN, check and apply by itself, pausing between steps so a
     /// headless run can screenshot each state of the sheet (the simulator has no tap tool).
     static var autoPairs: Bool { ProcessInfo.processInfo.arguments.contains("-mockMeshAutoPair") }
@@ -25,6 +55,8 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
     /// Deterministic, so the key seeded as the crew's `meshKey` and the one on the node agree across launches.
     static let demoKey = try! CrewKey(bytes: Data(repeating: 7, count: CrewKey.byteCount))
     static let demoInvite = CrewInvite(crewKey: demoKey, crewName: "Demo crew")
+    /// A second fake key: the crew's key online under `-mockMeshConflict`, and `-mockMeshScan other`.
+    static let otherInvite = CrewInvite(crewKey: try! CrewKey(bytes: Data(repeating: 9, count: CrewKey.byteCount)), crewName: "Demo crew")
     static let center = (lat: 37.7694, lng: -122.4862)
     /// The mock key service remembers its crew under its own key: a later real run on the same install must not find
     /// the demo crew's id there and throw away the real invite.
@@ -60,8 +92,9 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
         let unpaired = startsUnpaired
         let world = MockMeshWorld(configured: !unpaired, clock: clock)
         let secrets = AppSecrets(store: InMemorySecretStore())
+        // A conflict needs a key on this phone that differs from the cloud's, paired or not.
+        if !unpaired || forcesConflict { try? await secrets.saveInvite(demoInvite) }
         if !unpaired {
-            try? await secrets.saveInvite(demoInvite)
             try? await secrets.savePIN(demoPin, forNode: SimulatedNode.ownNodeNum)
             let state = AppState(crewName: demoInvite.crewName, crewKeyId: demoKey.keyId, pairedPeripheralId: nodeID,
                                  pairedNodeName: nodeName, pairedNodeNum: SimulatedNode.ownNodeNum, simulated: true)
@@ -80,8 +113,9 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
         let stale = now - 2 * 3600_000
         store.seedLive(groupId: groupId, uid: stranded.uid, LiveLocation(lat: center.lat + 0.0010, lng: center.lng - 0.0008, acc: 12,
                                                                         fixTs: stale, online: false, lastSeen: stale))
+        if startsOff { store.seedMeshConfig(groupId: groupId, MeshConfig(enabled: false)) }
         store.seedMeshNodes(groupId: groupId, Dictionary(uniqueKeysWithValues: friends.map { ($0.uid, MeshNodeEntry(nodeNum: $0.node.nodeNum, updatedAt: now)) }))
-        if let encoded = try? demoInvite.encoded() {
+        if let encoded = try? (forcesConflict ? otherInvite : demoInvite).encoded() {
             Task { try? await store.setMeshKey(encoded, groupId: groupId) }
             // The invite in the (in-memory) secret store belongs to this crew.
             UserDefaults.standard.set(groupId, forKey: groupKey)

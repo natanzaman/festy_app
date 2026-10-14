@@ -18,9 +18,11 @@
 		2706A669303BFF60ECD51A36 /* CrewFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 840C56C622A75A1A5A3900C1 /* CrewFeedView.swift */; };
 		2ACD926311F54ECB71271AB6 /* UserCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9839352EABA38942E994F752 /* UserCardView.swift */; };
 		2B6651530DB55FA2020021C7 /* FestyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4E81C58F87D7155CA638941 /* FestyApp.swift */; };
+		2C78BBD316E392C5872808C2 /* MeshSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2BD5CC1EBE2B1102D258382 /* MeshSettingsView.swift */; };
 		2DBB9B4B8CD0F8A4B53977E1 /* MeshKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC9A6F864BD595157D9BC4DC /* MeshKeyService.swift */; };
 		32C729219A85CF9B1782DCB4 /* QuickMessageSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD7869E8CC8F80CD0ECAC950 /* QuickMessageSheet.swift */; };
 		36EA79A2428AA2164F92F508 /* MeshEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69652745FA0F23030EA08DDA /* MeshEvents.swift */; };
+		3B138ACA901E0EDFA8C8B801 /* NITokenSpike.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACF8F7B50D7FFC151F6F82CD /* NITokenSpike.swift */; };
 		3E8EC2A15B91FE48F816AFF5 /* MeshPairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AB03346AF147347E3B4976B /* MeshPairingView.swift */; };
 		409F52C10CE352E8DA2E1FCC /* Festival+Map.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4257B839EA61ADFFD3CCEB18 /* Festival+Map.swift */; };
 		45938589D2D47158EF26AF9B /* PlaceLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 296779A04FD32ECF5C159476 /* PlaceLabel.swift */; };
@@ -29,6 +31,7 @@
 		57C2B1F60ED4B814DE6AB7B4 /* DayColumnsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94071A1D0C59DB8D3F3D821A /* DayColumnsView.swift */; };
 		58128CF2F40DD252008EF9E3 /* CrewModel+Mesh.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70626DA6D3805D038943825 /* CrewModel+Mesh.swift */; };
 		59569F57AABB24B0406DE124 /* ScheduleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 559BDD9858A9B74E8421B8E9 /* ScheduleViews.swift */; };
+		5AC48E32AC472A5322F928D9 /* MeshKeyConflictView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AE7D8787193FE5B3EA8328E /* MeshKeyConflictView.swift */; };
 		5B31A1E09E3582D2969B07EE /* MeshStatusRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4F37D817E9F557287AEA4CB /* MeshStatusRow.swift */; };
 		5DC224C0EE87FC6059A2F161 /* MeshAnnounceDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5EEE822BA0FE65CD7D42E86 /* MeshAnnounceDriver.swift */; };
 		658D0AA7946EC6B054CABC4C /* SetCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8DC7C48EBF696D5F827DA18 /* SetCardView.swift */; };
@@ -56,6 +59,7 @@
 		CFEFD44010C7E9175B9737D1 /* MeshRuntime+Actions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21D56F37E011393C743B148 /* MeshRuntime+Actions.swift */; };
 		D2253169BCF6E251ACD174BF /* MyLocationDirector.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0915F698F13B4D3526EB1FC /* MyLocationDirector.swift */; };
 		DC0CFEDEFB7E6DEEE526F515 /* HostedAnnotationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68BAF7E1E15DBF33FCD3B8B8 /* HostedAnnotationView.swift */; };
+		E0F05E76DADAF006243C72DE /* MeshKeyQRView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1CAF83F0FA0B33FAE9C0922 /* MeshKeyQRView.swift */; };
 		E185DF99385813138E95A162 /* ScheduleHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF725339F34F3E660E01023E /* ScheduleHubView.swift */; };
 		E2083F96CA15A535051ADC4C /* MapSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3D10FA56864ED654F7E8E51 /* MapSnapshot.swift */; };
 		E6B329F050BB7BB404892CF4 /* LocationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45E723360305B283638FEA10 /* LocationManager.swift */; };
@@ -86,6 +90,7 @@
 		54AFA149D508CEB144A8DB5B /* NodeSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeSetupView.swift; sourceTree = "<group>"; };
 		559BDD9858A9B74E8421B8E9 /* ScheduleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleViews.swift; sourceTree = "<group>"; };
 		5764A52538D18E94DC211A24 /* CrewMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewMapView.swift; sourceTree = "<group>"; };
+		5AE7D8787193FE5B3EA8328E /* MeshKeyConflictView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshKeyConflictView.swift; sourceTree = "<group>"; };
 		685FC5EF0073CCFF7ACE1777 /* MeshRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshRelay.swift; sourceTree = "<group>"; };
 		68BAF7E1E15DBF33FCD3B8B8 /* HostedAnnotationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostedAnnotationView.swift; sourceTree = "<group>"; };
 		69652745FA0F23030EA08DDA /* MeshEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshEvents.swift; sourceTree = "<group>"; };
@@ -102,8 +107,10 @@
 		A42D6D4266797DAD433E2BEE /* NavViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavViews.swift; sourceTree = "<group>"; };
 		A531A09C192BD1A7AE9F6ED3 /* KeychainSecretStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainSecretStore.swift; sourceTree = "<group>"; };
 		A8DC7C48EBF696D5F827DA18 /* SetCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetCardView.swift; sourceTree = "<group>"; };
+		ACF8F7B50D7FFC151F6F82CD /* NITokenSpike.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NITokenSpike.swift; sourceTree = "<group>"; };
 		AD7869E8CC8F80CD0ECAC950 /* QuickMessageSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickMessageSheet.swift; sourceTree = "<group>"; };
 		AFAB217879E91B239F62A818 /* MeshRuntime+Events.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MeshRuntime+Events.swift"; sourceTree = "<group>"; };
+		B1CAF83F0FA0B33FAE9C0922 /* MeshKeyQRView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshKeyQRView.swift; sourceTree = "<group>"; };
 		B4F37D817E9F557287AEA4CB /* MeshStatusRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshStatusRow.swift; sourceTree = "<group>"; };
 		B83A22C0A7B881517AE15930 /* MeshRuntime+Positions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MeshRuntime+Positions.swift"; sourceTree = "<group>"; };
 		C4E81C58F87D7155CA638941 /* FestyApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FestyApp.swift; sourceTree = "<group>"; };
@@ -115,6 +122,7 @@
 		D763F47EFA4EED6B8AA3671D /* MeshStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshStorage.swift; sourceTree = "<group>"; };
 		E03A82D6D9D19E6F015AD8E3 /* FestyMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FestyMapView.swift; sourceTree = "<group>"; };
 		E0915F698F13B4D3526EB1FC /* MyLocationDirector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyLocationDirector.swift; sourceTree = "<group>"; };
+		E2BD5CC1EBE2B1102D258382 /* MeshSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshSettingsView.swift; sourceTree = "<group>"; };
 		E4572051359644C67327FD7B /* MeshTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshTypes.swift; sourceTree = "<group>"; };
 		E5C7AC1A6AE79CE872DA6F18 /* Festy.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Festy.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E659B901F43E099EB1E3F226 /* festy_app */ = {isa = PBXFileReference; lastKnownFileType = folder; name = festy_app; path = .; sourceTree = SOURCE_ROOT; };
@@ -147,6 +155,7 @@
 			isa = PBXGroup;
 			children = (
 				C975E114CC76A39C7DBABF4F /* MockMeshWorld.swift */,
+				ACF8F7B50D7FFC151F6F82CD /* NITokenSpike.swift */,
 			);
 			path = Debug;
 			sourceTree = "<group>";
@@ -191,7 +200,10 @@
 			isa = PBXGroup;
 			children = (
 				840C56C622A75A1A5A3900C1 /* CrewFeedView.swift */,
+				5AE7D8787193FE5B3EA8328E /* MeshKeyConflictView.swift */,
+				B1CAF83F0FA0B33FAE9C0922 /* MeshKeyQRView.swift */,
 				1AB03346AF147347E3B4976B /* MeshPairingView.swift */,
+				E2BD5CC1EBE2B1102D258382 /* MeshSettingsView.swift */,
 				B4F37D817E9F557287AEA4CB /* MeshStatusRow.swift */,
 				54AFA149D508CEB144A8DB5B /* NodeSetupView.swift */,
 				AD7869E8CC8F80CD0ECAC950 /* QuickMessageSheet.swift */,
@@ -393,6 +405,8 @@
 				B5EC6119923F5F87FD7E84D4 /* Markers.swift in Sources */,
 				5DC224C0EE87FC6059A2F161 /* MeshAnnounceDriver.swift in Sources */,
 				36EA79A2428AA2164F92F508 /* MeshEvents.swift in Sources */,
+				5AC48E32AC472A5322F928D9 /* MeshKeyConflictView.swift in Sources */,
+				E0F05E76DADAF006243C72DE /* MeshKeyQRView.swift in Sources */,
 				2DBB9B4B8CD0F8A4B53977E1 /* MeshKeyService.swift in Sources */,
 				3E8EC2A15B91FE48F816AFF5 /* MeshPairingView.swift in Sources */,
 				7AC7AFDDF25864542BE38E89 /* MeshRelay.swift in Sources */,
@@ -400,11 +414,13 @@
 				489C09560214B8846B89BBCB /* MeshRuntime+Events.swift in Sources */,
 				1B45D511B04552337C1D64EB /* MeshRuntime+Positions.swift in Sources */,
 				6B678D7F1934D1C4A21DB3A4 /* MeshRuntime.swift in Sources */,
+				2C78BBD316E392C5872808C2 /* MeshSettingsView.swift in Sources */,
 				5B31A1E09E3582D2969B07EE /* MeshStatusRow.swift in Sources */,
 				B88C05A2918E84FCD2D911E2 /* MeshStorage.swift in Sources */,
 				9117A8385E6C7C539524745C /* MeshTypes.swift in Sources */,
 				98C7BC3DC727EE9BBC392330 /* MockMeshWorld.swift in Sources */,
 				D2253169BCF6E251ACD174BF /* MyLocationDirector.swift in Sources */,
+				3B138ACA901E0EDFA8C8B801 /* NITokenSpike.swift in Sources */,
 				B494322D0992F734FFBBEC1D /* NavViews.swift in Sources */,
 				A3D4AC3FDC3F738B9B4AC9D9 /* NodeDiscovery.swift in Sources */,
 				7739D3D21DD7020AB7B0D860 /* NodeSetupView.swift in Sources */,

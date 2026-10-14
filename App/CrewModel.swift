@@ -64,6 +64,9 @@ final class CrewModel {
     /// the runtime exists only while the crew's resolved `MeshConfig` has `enabled == true`.
     var mesh: MeshRuntime?
     var meshKeys: MeshKeyService?
+    /// The crew's mesh plumbing is up (`startMesh` ran), runtime or not: the owner keeps the Mesh button while the
+    /// config has the mesh off, to turn it back on.
+    var meshAvailable = false
     var meshConfig: MeshConfig = .fallback
     @ObservationIgnored var meshRoster = MeshRoster()
     @ObservationIgnored var meshStorage: MeshStorage?
@@ -676,7 +679,7 @@ final class CrewModel {
 
     func canDelete(_ pin: Pin) -> Bool {
         if pin.createdBy == myUid { return true }
-        if case .inCrew(let crew) = phase { return crew.meta.createdBy == myUid }
+        if case .inCrew(let crew) = phase { return isOwner(of: crew) }
         return false
     }
 

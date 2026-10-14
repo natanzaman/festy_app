@@ -9,9 +9,9 @@ struct CrewMapView: View {
     @State private var showRoster = false
     @State private var showSchedule = false
     @State private var showLayers = false
-    // `-mockMeshUnpaired` opens the Mesh sheet at once, so a headless run lands on the pairing flow.
+    // `-mockMeshUnpaired` and the Mesh page flags open the Mesh sheet at once, so a headless run lands on that page.
     #if DEBUG
-    @State private var showMesh = MockMeshWorld.startsUnpaired
+    @State private var showMesh = MockMeshWorld.opensSheetAtLaunch
     #else
     @State private var showMesh = false
     #endif
@@ -57,8 +57,17 @@ struct CrewMapView: View {
             .sheet(isPresented: $showRoster) { rosterSheet }
             .sheet(isPresented: $showFeed) { CrewFeedView(model: model).presentationDetents([.medium, .large]) }
             .sheet(isPresented: $showQuickMessage) { QuickMessageSheet(model: model) }
-            .sheet(isPresented: Binding(get: { showMesh && model.mesh != nil }, set: { showMesh = $0 })) {
-                if let mesh = model.mesh { MeshPairingView(model: model, mesh: mesh) }
+            .sheet(isPresented: Binding(get: { showMesh && meshButtonShown }, set: { showMesh = $0 })) {
+                if let mesh = model.mesh {
+                    MeshPairingView(model: model, mesh: mesh)
+                } else {
+                    // The mesh is off for the crew: only the owner gets here, to turn it back on.
+                    NavigationStack {
+                        MeshSettingsView(model: model).toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Done") { showMesh = false } }
+                        }
+                    }
+                }
             }
     }
 
@@ -71,6 +80,8 @@ struct CrewMapView: View {
         // A sheet can't be presented while another is still leaving.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { selectedPlace = SelectedPlace(ref: ref) }
     }
+
+    private var meshButtonShown: Bool { model.mesh != nil || (model.isOwner && model.meshAvailable) }
 
     private var finderActive: Bool {
         switch model.finder.phase {
@@ -170,15 +181,17 @@ struct CrewMapView: View {
                 }
                 .accessibilityLabel("Quick message")
             }
-            if let mesh = model.mesh {
+            if meshButtonShown {
                 // The LoRa node: green once the link is up, so the map says at a glance whether the mesh is listening.
+                // With the mesh off for the crew only the owner has it, slashed, to reach the settings.
+                let ready = model.mesh?.link.isReady == true
                 Button { showMesh = true } label: {
-                    Image(systemName: mesh.link.isReady ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
+                    Image(systemName: ready ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
                         .font(.title3).padding(14)
-                        .foregroundStyle(mesh.link.isReady ? Color.green : Color.accentColor)
+                        .foregroundStyle(ready ? Color.green : Color.accentColor)
                         .background(.regularMaterial, in: Circle()).shadow(radius: 2)
                 }
-                .accessibilityLabel(mesh.link.isReady ? "Mesh node connected" : "Mesh node")
+                .accessibilityLabel(model.mesh == nil ? "Mesh settings (off)" : ready ? "Mesh node connected" : "Mesh node")
             }
             Button {
                 headingUp.toggle()

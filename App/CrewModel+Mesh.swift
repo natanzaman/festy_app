@@ -19,6 +19,9 @@ extension CrewModel {
         events.onChanged = { [weak self] overlay in self?.overlayChanged(overlay) }
         meshEvents = events
         lastSeenFeedAt = UserDefaults.standard.object(forKey: Self.feedSeenKey(gid)) as? Int64 ?? 0
+        #if DEBUG
+        if NITokenSpike.requested { NITokenSpike.run() }
+        #endif
         meshTasks = [
             Task { [store] in
                 for await byRef in store.relayedIntents(groupId: gid) {
@@ -40,6 +43,7 @@ extension CrewModel {
         if mock { storage.wipe() }
         try? storage.prepare()
         meshStorage = storage
+        meshAvailable = true
         meshRoster = Self.loadRoster(storage.rosterURL)
         meshCrewConfig = MeshConfigCache.load(Self.configKey(gid))
         meshGlobalConfig = MeshConfigCache.load(Self.globalConfigKey)
@@ -96,9 +100,47 @@ extension CrewModel {
         cloudConnected = true
         teardownRuntime(remerge: false)
         meshStorage = nil
+        meshAvailable = false
         meshCrewConfig = nil
         meshGlobalConfig = nil
     }
+
+    /// The crew owner (`meta/createdBy`), the only member the rules let write `meshConfig` and `meshKey`.
+    var isOwner: Bool {
+        if case .inCrew(let crew) = phase { return isOwner(of: crew) }
+        return false
+    }
+
+    /// `-mockMesh` (DEBUG): the mock crew is always created by me, so the owner side of the mesh is opt-in with
+    /// `-mockMeshOwner` and a plain `-mockMesh` run shows the member side (read-only settings, no minting).
+    func isOwner(of crew: CrewInfo) -> Bool {
+        #if DEBUG
+        if MockMeshWorld.isEnabled { return MockMeshWorld.ownerIsMe }
+        #endif
+        return crew.meta.createdBy == myUid
+    }
+
+    /// Owner only: writes the crew's settings. Awaited, so the screen can stay disabled until the server answers; the
+    /// resolver runs again from the stream's echo, which also refreshes the cache. A failure also sets the map's
+    /// status line, worded like every other refused write, even one that comes after the wait gave up.
+    /// False: no answer within `saveDeadline` (offline); the SDK keeps the write queued and it applies when the phone
+    /// is back online.
+    @discardableResult
+    func saveMeshConfig(_ config: MeshConfig) async throws -> Bool {
+        guard let gid = groupId, isOwner else { throw CrewError.notSupported }
+        let outcome = try await MeshSaveDeadline.race(seconds: Self.saveDeadline) { [store] in
+            do {
+                try await store.setMeshConfig(config, groupId: gid)
+            } catch {
+                await MainActor.run { NotificationCenter.default.post(name: .festyWriteFailed, object: error) }
+                throw error
+            }
+            return true
+        }
+        return outcome != .timedOut
+    }
+
+    static let saveDeadline: Double = 10
 
     private func resolveMeshConfig(_ crew: CrewInfo) {
         let relayWasOn = meshConfig.relay
@@ -162,7 +204,7 @@ extension CrewModel {
         // Torn down while the runtime started (its restore wait can take 5 s): stop again, which is safe twice, and
         // never start the key service on a stopped pair.
         guard mesh === runtime, meshKeys === keys else { await runtime.stop(); return }
-        keys.start(store: store, groupId: gid, isOwner: crew.meta.createdBy == myUid, crewName: crew.meta.name,
+        keys.start(store: store, groupId: gid, isOwner: isOwner(of: crew), crewName: crew.meta.name,
                    secrets: services.secrets) { [weak runtime] invite in await runtime?.adoptInvite(invite) }
         #if DEBUG
         if MockMeshWorld.autoPairs, let world = mockMeshWorld { Task { await world.autoPair(runtime) } }
