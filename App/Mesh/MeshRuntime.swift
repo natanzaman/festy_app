@@ -89,6 +89,9 @@ final class MeshRuntime {
     /// The node for which the "not configured" banner already offered Reconnect (once, before the node is blamed).
     @ObservationIgnored var reconnectOfferedFor: String?
     @ObservationIgnored private var started = false
+    /// Set by `stop()` and never cleared: a runtime is used once. Every suspension in the launch path re-checks it,
+    /// so a teardown during a 5 s restore wait cannot leave a started session behind.
+    @ObservationIgnored private(set) var stopped = false
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var pruneTask: Task<Void, Never>?
     @ObservationIgnored private var heard: [String: (listing: MeshNodeListing, seenMs: Int64)] = [:]
@@ -99,6 +102,8 @@ final class MeshRuntime {
     @ObservationIgnored var onCrewReady: ((UInt32) -> Void)?
     /// `nodeFixes` changed: `CrewModel` re-merges the map.
     @ObservationIgnored var onNodeFixesChanged: (() -> Void)?
+    /// A paired node was forgotten: `CrewModel` clears `meshNodes/$gid/$me`.
+    @ObservationIgnored var onUnpaired: (() -> Void)?
 
     init(services: Services) {
         self.services = services
@@ -119,12 +124,15 @@ final class MeshRuntime {
 
     /// Loads what was saved and, if a node was paired, reconnects to it.
     func start() async {
-        guard !started else { return }
+        guard !started, !stopped else { return }
         started = true
         do { try storage.prepare() } catch { report(error, id: "storage.prepare", persistent: true) }
         await loadState()
+        guard !stopped else { return }
         await refreshPinState()
+        guard !stopped else { return }
         await loadInvite()
+        guard !stopped else { return }
         // Only a paired node touches the radio at launch; otherwise the first scan does (permission prompt then).
         if let id = appState.pairedPeripheralId {
             watchBluetooth()
@@ -185,6 +193,7 @@ final class MeshRuntime {
         } else {
             transport = services.discovery.transport(for: id, crew: invite?.crewKey, firstPairing: false)
         }
+        guard !stopped else { return }                          // torn down during the restore wait
         guard let transport else {
             link = .error(Explanation(title: "Node not found", detail: "The saved node is not known to this phone any more.",
                                       advice: ["Forget the node and pair again"]))
@@ -194,6 +203,7 @@ final class MeshRuntime {
     }
 
     func pair(id: String, name: String?) async {
+        guard !stopped else { return }
         if context != nil { await unpair() }
         reconnectOfferedFor = nil
         stopScan()
@@ -213,12 +223,14 @@ final class MeshRuntime {
             await stopContext(ctx)
         }
         reconnectOfferedFor = nil
+        let wasPaired = appState.pairedPeripheralId != nil
         appState.pairedPeripheralId = nil
         appState.pairedNodeName = nil
         appState.pairedNodeNum = nil
         persistState()
         resetNodeDerivedState()
         link = .idle
+        if wasPaired { onUnpaired?() }
     }
 
     /// Drops the link and connects again on the same session, for a fresh handshake (the Reconnect banner action).
@@ -230,7 +242,10 @@ final class MeshRuntime {
         await ctx.session.start()
     }
 
+    /// A stopped runtime refuses to start anything; a context the runtime let go of while this ran (`stop()`, or a
+    /// new `pair()`) is abandoned before its session starts, or stopped right after if the teardown landed during it.
     func startContext(nodeID: String, name: String?, transport: MeshTransport, firstPairing: Bool) async {
+        guard !stopped else { return }
         let session = Session(transport: transport, clock: clock, config: SessionConfig(autoReconnect: true))
         let executor = NodeConfigExecutor(session: session, clock: clock, markStore: markStore)
         let ctx = MeshContext(nodeID: nodeID, displayName: name, probe: transport as? ProbingTransport, session: session,
@@ -243,6 +258,7 @@ final class MeshRuntime {
         let senderEvents = await session.events()
         let executorStatus = await executor.statusChanges()
         let positions = await session.positions()
+        guard !stopped, context === ctx else { return }
         spawn(ctx) { rt, ctx in
             for await event in sessionEvents {
                 if Task.isCancelled { break }
@@ -266,7 +282,9 @@ final class MeshRuntime {
             }
         }
         let engine = invite == nil ? nil : await attachCrew(to: ctx)
+        guard !stopped, context === ctx else { await stopContext(ctx); return }
         await session.start()
+        guard !stopped, context === ctx else { await stopContext(ctx); return }
         await startEngine(engine, ctx)
     }
 
@@ -366,8 +384,10 @@ final class MeshRuntime {
         }
     }
 
-    /// Stops everything (leaving the crew, sign-out, mesh disabled).
+    /// Stops everything (leaving the crew, sign-out, mesh disabled). Idempotent, and final: nothing starts afterwards.
     func stop() async {
+        guard !stopped else { await saveTail?.value; return }
+        stopped = true
         bluetoothTask?.cancel()
         bluetoothTask = nil
         stopScan()

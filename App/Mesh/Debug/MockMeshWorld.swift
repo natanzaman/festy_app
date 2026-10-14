@@ -21,6 +21,9 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
     static let demoKey = try! CrewKey(bytes: Data(repeating: 7, count: CrewKey.byteCount))
     static let demoInvite = CrewInvite(crewKey: demoKey, crewName: "Demo crew")
     static let center = (lat: 37.7694, lng: -122.4862)
+    /// The mock key service remembers its crew under its own key: a later real run on the same install must not find
+    /// the demo crew's id there and throw away the real invite.
+    static let groupKey = "meshKey.mock.groupId"
 
     /// uid → node, matching `MockLocationStore.defaultFriends` so the cloud and the mesh name the same people.
     static let friends: [(uid: String, node: SimulatedNode.Friend)] = [
@@ -63,7 +66,7 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
         if let encoded = try? demoInvite.encoded() {
             Task { try? await store.setMeshKey(encoded, groupId: groupId) }
             // The invite in the (in-memory) secret store belongs to this crew.
-            UserDefaults.standard.set(groupId, forKey: "meshKey.groupId")
+            UserDefaults.standard.set(groupId, forKey: groupKey)
         }
     }
 

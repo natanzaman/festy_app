@@ -51,7 +51,9 @@ extension MeshRuntime {
 
     func publishLink(_ ctx: MeshContext) {
         switch ctx.sessionState {
-        case .stopped: link = .idle
+        // A live context only reads `.stopped` in the middle of `reconnect()` (stop, then start again): the paired
+        // node keeps its card instead of the sheet flipping to the scan list for a moment.
+        case .stopped: link = isPaired ? .connecting : .idle
         // A retry after a lost link is still "reconnecting" to the user.
         case .connecting, .handshaking: link = ctx.linkDownSinceMs == nil ? .connecting : .reconnecting(attempt: ctx.lastReconnectAttempt)
         case .ready: link = .ready

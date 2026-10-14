@@ -265,9 +265,10 @@ final class CrewModel {
         finder.detach()
         crewTask?.cancel(); pinsTask?.cancel(); intentsTask?.cancel()
         planTasks.forEach { $0.cancel() }; planTasks = []
+        // The mesh first: it drops every source of `locations`, so no merge after this can re-create profile listeners.
+        stopMesh()
         profileTasks.values.forEach { $0.cancel() }
         profileTasks = [:]
-        stopMesh()
         locations = [:]; pins = [:]; intents = [:]; groupPlan = [:]; memberPlans = [:]; navTarget = nil
         festivals.deactivate()
     }
@@ -282,6 +283,7 @@ final class CrewModel {
         crewTask?.cancel()
         crewTask = Task { [store] in
             for await snapshot in store.crewLocations(groupId: crew.groupId) {
+                guard !Task.isCancelled else { break }   // a snapshot already resumed when stopCrewTasks ran must not rebuild the old crew's listeners
                 self.cloudLocations = snapshot
                 self.remergeLocations()
             }

@@ -57,16 +57,18 @@ extension CrewModel {
         ]
     }
 
+    /// Every source of `locations` goes before the runtime does, and nothing re-merges: a merge here would recreate
+    /// the profile listeners `stopCrewTasks` has just cancelled from the old cloud roster.
     func stopMesh() {
         meshTasks.forEach { $0.cancel() }
         meshTasks = []
-        teardownRuntime()
+        cloudLocations = [:]
+        relayedFixes = [:]
         meshRoster = MeshRoster()
+        teardownRuntime(remerge: false)
         meshStorage = nil
         meshCrewConfig = nil
         meshGlobalConfig = nil
-        cloudLocations = [:]
-        relayedFixes = [:]
     }
 
     private func resolveMeshConfig(_ crew: CrewInfo) {
@@ -74,14 +76,18 @@ extension CrewModel {
         if meshConfig.enabled {
             if mesh == nil, meshKeys == nil { Task { await buildRuntime(crew) } }
         } else {
-            teardownRuntime()
+            teardownRuntime(remerge: true)
         }
     }
 
     private func buildRuntime(_ crew: CrewInfo) async {
         guard let storage = meshStorage, mesh == nil, meshKeys == nil else { return }
         // The key service is set first, so a second resolve while the services are built can't build twice.
+        #if DEBUG
+        let keys = MeshKeyService(groupKey: MockMeshWorld.isEnabled ? MockMeshWorld.groupKey : MeshKeyService.defaultGroupKey)
+        #else
         let keys = MeshKeyService()
+        #endif
         meshKeys = keys
         let services: MeshRuntime.Services
         #if DEBUG
@@ -97,12 +103,19 @@ extension CrewModel {
         services = Self.realServices(storage)
         #endif
         guard meshKeys === keys else { return }                 // torn down while the services were made
-        let runtime = MeshRuntime(services: services)
         let gid = crew.groupId
+        // The group check first: an invite left by another crew is dropped before the runtime can attach it.
+        await keys.loadLocal(secrets: services.secrets, groupId: gid)
+        guard meshKeys === keys else { return }
+        let runtime = MeshRuntime(services: services)
         runtime.onCrewReady = { [store] num in Task { try? await store.setMyMeshNode(nodeNum: num, groupId: gid) } }
+        runtime.onUnpaired = { [store] in Task { try? await store.setMyMeshNode(nodeNum: nil, groupId: gid) } }
         runtime.onNodeFixesChanged = { [weak self] in self?.remergeLocations() }
         mesh = runtime
         await runtime.start()
+        // Torn down while the runtime started (its restore wait can take 5 s): stop again, which is safe twice, and
+        // never start the key service on a stopped pair.
+        guard mesh === runtime, meshKeys === keys else { await runtime.stop(); return }
         keys.start(store: store, groupId: gid, isOwner: crew.meta.createdBy == myUid, crewName: crew.meta.name,
                    secrets: services.secrets) { [weak runtime] invite in await runtime?.adoptInvite(invite) }
         #if DEBUG
@@ -115,7 +128,8 @@ extension CrewModel {
                              discovery: BLENodeDiscovery(), clock: SystemClock(), isSimulated: false)
     }
 
-    private func teardownRuntime() {
+    /// `remerge`: the mesh fixes leave the map (config turned off). False from `stopMesh`, which empties every source.
+    private func teardownRuntime(remerge: Bool) {
         meshKeys?.stop()
         meshKeys = nil
         if let runtime = mesh {
@@ -126,7 +140,7 @@ extension CrewModel {
         mockMeshWorld?.stop()
         mockMeshWorld = nil
         #endif
-        remergeLocations()
+        if remerge { remergeLocations() }
     }
 
     // MARK: Positions
