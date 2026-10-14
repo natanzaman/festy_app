@@ -210,7 +210,7 @@ extension CrewMapView {
             crew.append(MapSnapshot.Place(
                 ref: Pin.ref(id), coord: Coordinate(pin.coordinate), title: pin.title,
                 style: .crewPin(symbol: pin.symbolName, meetup: pin.kind == .meetup, iconPath: iconPath),
-                attending: model.people(for: .pin(id)).filter { $0.status != .maybe }.count,
+                attending: model.people(for: .pin(id)).filter { $0.status != .maybe && $0.status != .cleared }.count,
                 displayPriority: MKFeatureDisplayPriority.required.rawValue, anchor: .bottom))
         }
         for i in venues.indices {
@@ -227,7 +227,7 @@ extension CrewMapView {
         return festival.pois.values.sorted(by: { $0.id < $1.id }).compactMap { venue in
             guard !store.hiddenKinds.contains(venue.kind.id) else { return nil }
             let ref = festival.ref(venue.id).string
-            let attending = model.intents[ref]?.values.filter { $0.status == .going || $0.status == .here }.count ?? 0
+            let attending = model.intents[ref]?.values.filter { [.going, .here, .checkedIn].contains($0.status) }.count ?? 0
             let priority: Float = switch venue.kind.priority {
             case .required: 1000
             case .high: 750

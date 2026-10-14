@@ -380,3 +380,178 @@ test('finds: a declined request can be removed by either side, and a second one 
   await assertSucceeds(set(findRef('dave', 'carol'), find({ from: 'dave' })));              // now someone else can ask
   await assertFails(remove(findRef('bob', 'carol')));                                       // bob is no longer the requester
 });
+
+// Mesh integration (docs/mesh-integration-plan.md): invite key, settings, node map, relayed fixes/intents, premade feed.
+const INVITE = `festymesh://join?v=1&id=0a1b2c3d&k=${'A'.repeat(43)}&n=Sat%20crew`;
+
+test('meshKey: the owner creates it once and may delete it; members read, nobody else', async () => {
+  await join('bob', CODE);
+  await assertSucceeds(set(ref(as('alice'), `groups/${GID}/meshKey`), INVITE));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshKey`), INVITE.replace('0a1b2c3d', '1a1b2c3d')));   // create-once
+  await assertSucceeds(get(ref(as('bob'), `groups/${GID}/meshKey`)));
+  await assertFails(get(ref(as('carol'), `groups/${GID}/meshKey`)));                                              // not a member
+  await assertSucceeds(remove(ref(as('alice'), `groups/${GID}/meshKey`)));                                        // reset
+  await assertFails(set(ref(as('bob'), `groups/${GID}/meshKey`), INVITE));                                        // members cannot
+  await assertFails(set(ref(anonymousAccount(), `groups/${GID}/meshKey`), INVITE));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshKey`), INVITE.replace('festymesh://', 'https://')));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshKey`), INVITE.replace('A'.repeat(43), 'A'.repeat(44))));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshKey`), INVITE.replace('Sat%20crew', 'x'.repeat(97))));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshKey`), INVITE + '&n=' + 'x'.repeat(200)));              // > 200 chars
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshKey`), 42));
+  await assertSucceeds(set(ref(as('alice'), `groups/${GID}/meshKey`), INVITE));                                   // after a delete, a new key
+});
+
+const meshConfig = (extra = {}) => ({ enabled: true, chat: 'quick', relay: true, premade: { 1: true, 12345: true }, updatedAt: serverTimestamp(), ...extra });
+
+test('meshConfig: the owner writes a validated shape; members read, outsiders cannot', async () => {
+  await join('bob', CODE);
+  await assertSucceeds(set(ref(as('alice'), `groups/${GID}/meshConfig`), meshConfig()));
+  await assertFails(set(ref(as('bob'), `groups/${GID}/meshConfig`), meshConfig()));
+  await assertSucceeds(get(ref(as('bob'), `groups/${GID}/meshConfig`)));
+  await assertFails(get(ref(as('carol'), `groups/${GID}/meshConfig`)));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshConfig`), meshConfig({ chat: 'loud' })));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshConfig`), meshConfig({ premade: { hello: true } })));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshConfig`), meshConfig({ premade: { 123456: true } })));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshConfig`), meshConfig({ premade: { 7: false } })));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshConfig`), meshConfig({ enabled: 'yes' })));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshConfig`), meshConfig({ extra: 1 })));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshConfig`), meshConfig({ updatedAt: 5 })));
+  await assertFails(set(ref(as('alice'), `groups/${GID}/meshConfig`), { enabled: true, chat: 'off', updatedAt: serverTimestamp() })); // relay missing
+});
+
+test('config/mesh: any phone-verified account reads it; nobody writes it, not even a crew owner', async () => {
+  await env.withSecurityRulesDisabled((ctx) => set(ref(ctx.database(), 'config/mesh'), { enabled: true, chat: 'quick', relay: true, updatedAt: Date.now() }));
+  await assertSucceeds(get(ref(as('bob'), 'config/mesh')));
+  await assertFails(get(ref(anon(), 'config/mesh')));
+  await assertFails(get(ref(anonymousAccount(), 'config/mesh')));
+  await assertFails(set(ref(as('alice'), 'config/mesh'), meshConfig()));
+  await assertFails(set(ref(as('alice'), 'config/mesh/chat'), 'off'));
+});
+
+const node = (extra = {}) => ({ nodeNum: 305419896, updatedAt: serverTimestamp(), ...extra });
+
+test('meshNodes: a member registers only their own node, with a valid node number', async () => {
+  await join('bob', CODE);
+  await assertSucceeds(set(ref(as('bob'), `meshNodes/${GID}/bob`), node()));
+  await assertSucceeds(set(ref(as('bob'), `meshNodes/${GID}/bob`), node({ nodeNum: 4294967295 })));
+  await assertSucceeds(get(ref(as('alice'), `meshNodes/${GID}`)));
+  await assertFails(get(ref(as('carol'), `meshNodes/${GID}`)));
+  await assertFails(set(ref(as('bob'), `meshNodes/${GID}/alice`), node()));
+  await assertFails(set(ref(as('carol'), `meshNodes/${GID}/carol`), node()));                 // not a member
+  for (const nodeNum of [0, 4294967296, 1.5, 'x']) await assertFails(set(ref(as('bob'), `meshNodes/${GID}/bob`), node({ nodeNum })));
+  await assertFails(set(ref(as('bob'), `meshNodes/${GID}/bob`), node({ updatedAt: 5 })));
+  await assertFails(set(ref(as('bob'), `meshNodes/${GID}/bob`), node({ extra: 1 })));
+  await assertSucceeds(remove(ref(as('bob'), `meshNodes/${GID}/bob`)));
+});
+
+test('leaving also removes the node registration in the same update', async () => {
+  await join('bob', CODE);
+  await set(ref(as('bob'), `live/${GID}/bob`), fix());
+  await set(ref(as('bob'), `meshNodes/${GID}/bob`), node());
+  await assertSucceeds(update(ref(as('bob')), {
+    [`groups/${GID}/members/bob`]: null,
+    [`userGroups/bob/${GID}`]: null,
+    [`live/${GID}/bob`]: null,
+    [`meshNodes/${GID}/bob`]: null,
+  }));
+  const snap = await get(ref(as('alice'), `meshNodes/${GID}/bob`));
+  assert.equal(snap.exists(), false);
+});
+
+const relayed = (extra = {}) => ({ lat: 37.77, lng: -122.48, acc: 12, fixTs: Date.now() - 30_000, src: 'node', relayedBy: 'bob', ts: serverTimestamp(), ...extra });
+
+test('relayed: a member uploads a fix heard for another member; never their own, a stranger\'s, or under a false name', async () => {
+  await join('bob', CODE);
+  await assertSucceeds(set(ref(as('bob'), `relayed/${GID}/alice`), relayed()));
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/bob`), relayed()));                              // self-relay
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/dave`), relayed()));                             // dave is not a member
+  await assertFails(set(ref(as('carol'), `relayed/${GID}/alice`), relayed({ relayedBy: 'carol' })));    // carol is not a member
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ relayedBy: 'alice', fixTs: Date.now() })));
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ ts: 12345, fixTs: Date.now() })));
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ src: 'phone', fixTs: Date.now() })));
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ extra: 1, fixTs: Date.now() })));
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ lat: 91, fixTs: Date.now() })));
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ acc: -1, fixTs: Date.now() })));
+  await assertSucceeds(get(ref(as('alice'), `relayed/${GID}`)));
+  await assertFails(get(ref(as('carol'), `relayed/${GID}`)));
+});
+
+test('relayed: fixTs must be fresh, not from the future, and newer than what is stored', async () => {
+  await join('bob', CODE);
+  await join('carol', CODE);
+  const t = Date.now() - 60_000;
+  await assertSucceeds(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ fixTs: t })));
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ fixTs: t })));                  // equal
+  await assertFails(set(ref(as('carol'), `relayed/${GID}/alice`), relayed({ fixTs: t - 1000, relayedBy: 'carol' }))); // older, lost the race
+  await assertSucceeds(set(ref(as('carol'), `relayed/${GID}/alice`), relayed({ fixTs: t + 1000, relayedBy: 'carol' })));
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ fixTs: Date.now() + 200_000 })));  // > now + 120 s
+  await assertSucceeds(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ fixTs: Date.now() + 60_000 }))); // small clock skew is fine
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ fixTs: Date.now() - 25 * hour }))); // older than 24 h
+  await assertFails(set(ref(as('bob'), `relayed/${GID}/alice`), relayed({ fixTs: 'now' })));
+});
+
+const relayedIntent = (extra = {}) => ({ status: 'going', at: Date.now() - 30_000, relayedBy: 'bob', ts: serverTimestamp(), ...extra });
+
+test('relayedIntents: same membership rules as relayed, with the intent ref and status checked', async () => {
+  await join('bob', CODE);
+  await assertSucceeds(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent()));
+  await assertSucceeds(set(ref(as('bob'), `relayedIntents/${GID}/poi:fest1:stage1/alice`), relayedIntent({ status: 'checkedIn', etaAt: Date.now() + hour })));
+  await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/bob`), relayedIntent()));                       // self
+  await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/dave`), relayedIntent()));                      // not a member
+  await assertFails(set(ref(as('carol'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ relayedBy: 'carol' }))); // relayer not a member
+  await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ relayedBy: 'alice' })));   // forged
+  await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ ts: 5 })));
+  await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/not a ref/alice`), relayedIntent()));
+  await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ status: 'gone' })));
+  await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ extra: 1 })));
+  await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ at: Date.now() + 11 * 60_000 })));
+  await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ at: Date.now() - 25 * hour })));
+  await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p2/alice`), { status: 'going', relayedBy: 'bob', ts: serverTimestamp() })); // at required
+  await assertSucceeds(get(ref(as('alice'), `relayedIntents/${GID}`)));
+  await assertFails(get(ref(as('carol'), `relayedIntents/${GID}`)));
+});
+
+test('relayedIntents: `at` never goes backwards, equal is fine, and a cleared tombstone is allowed', async () => {
+  await join('bob', CODE);
+  const t = Date.now() - 60_000;
+  await assertSucceeds(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ at: t })));
+  await assertSucceeds(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ at: t, status: 'here' })));   // equal
+  await assertFails(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ at: t - 1 })));                // older
+  await assertSucceeds(set(ref(as('bob'), `relayedIntents/${GID}/pin:p1/alice`), relayedIntent({ at: t + 1000, status: 'cleared' })));
+});
+
+const feedKey = (uid, at) => `${uid}_${at}`;
+const feedItem = (extra = {}) => ({ uid: 'alice', code: 3, at: Date.now() - 30_000, relayedBy: 'bob', ts: serverTimestamp(), ...extra });
+
+test('feed: members add premade events once each, keyed by the sender and time', async () => {
+  await join('bob', CODE);
+  const at = Date.now() - 30_000;
+  await assertSucceeds(set(ref(as('bob'), `feed/${GID}/${feedKey('alice', at)}`), feedItem({ at })));
+  await assertFails(set(ref(as('bob'), `feed/${GID}/${feedKey('alice', at)}`), feedItem({ at, code: 4 })));                 // create-only
+  await assertSucceeds(set(ref(as('bob'), `feed/${GID}/${feedKey('alice', at + 1)}`), feedItem({ at: at + 1, ref: 'poi:fest1:stage1' })));
+  await assertFails(set(ref(as('bob'), `feed/${GID}/${feedKey('bob', at)}`), feedItem({ at })));                             // key must start with uid_
+  await assertFails(set(ref(as('bob'), `feed/${GID}/alice-${at}`), feedItem({ at })));
+  await assertFails(set(ref(as('bob'), `feed/${GID}/${feedKey('dave', at)}`), feedItem({ at, uid: 'dave' })));               // dave is not a member
+  await assertFails(set(ref(as('bob'), `feed/${GID}/${feedKey('alice', at + 2)}`), feedItem({ at: at + 2, relayedBy: 'alice' })));
+  await assertFails(set(ref(as('bob'), `feed/${GID}/${feedKey('alice', at + 2)}`), feedItem({ at: at + 2, ts: 5 })));
+  await assertFails(set(ref(as('bob'), `feed/${GID}/${feedKey('alice', at + 2)}`), feedItem({ at: at + 2, code: 0 })));
+  await assertFails(set(ref(as('bob'), `feed/${GID}/${feedKey('alice', at + 2)}`), feedItem({ at: at + 2, code: 65536 })));
+  await assertFails(set(ref(as('bob'), `feed/${GID}/${feedKey('alice', at + 2)}`), feedItem({ at: at + 2, code: 1.5 })));
+  await assertFails(set(ref(as('bob'), `feed/${GID}/${feedKey('alice', at + 2)}`), feedItem({ at: at + 2, ref: 'https://evil' })));
+  await assertFails(set(ref(as('bob'), `feed/${GID}/${feedKey('alice', at + 2)}`), feedItem({ at: at + 2, extra: 1 })));
+  await assertFails(set(ref(as('bob'), `feed/${GID}/${feedKey('alice', at + 2)}`), feedItem({ at: Date.now() - 25 * hour })));
+  await assertFails(set(ref(as('carol'), `feed/${GID}/${feedKey('alice', at + 3)}`), feedItem({ at: at + 3, relayedBy: 'carol' })));  // not a member
+  await assertSucceeds(get(ref(as('alice'), `feed/${GID}`)));
+  await assertFails(get(ref(as('carol'), `feed/${GID}`)));
+});
+
+test('intents: checkedIn and cleared are statuses, and an optional `at` must be recent', async () => {
+  await join('bob', CODE);
+  const intent = (extra = {}) => ({ status: 'going', updatedAt: serverTimestamp(), ...extra });
+  await assertSucceeds(set(ref(as('bob'), `intents/${GID}/pin:p1/bob`), intent({ at: Date.now() - hour })));
+  await assertSucceeds(set(ref(as('bob'), `intents/${GID}/pin:p1/bob`), intent({ status: 'checkedIn' })));            // at stays optional
+  await assertSucceeds(set(ref(as('bob'), `intents/${GID}/pin:p1/bob`), intent({ status: 'cleared', at: Date.now() })));
+  await assertFails(set(ref(as('bob'), `intents/${GID}/pin:p1/bob`), intent({ at: Date.now() - 4 * 24 * hour })));
+  await assertFails(set(ref(as('bob'), `intents/${GID}/pin:p1/bob`), intent({ at: Date.now() + 11 * 60_000 })));
+  await assertFails(set(ref(as('bob'), `intents/${GID}/pin:p1/bob`), intent({ at: 'soon' })));
+});

@@ -52,6 +52,29 @@
           "$other": { ".validate": false }
         },
 
+        // The crew's festymesh:// invite (channel key). The owner writes it once; rotation is a delete plus a new create.
+        "meshKey": {
+          ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+          ".write": "auth.token.phone_number != null && root.child('groups').child($gid).child('meta').child('createdBy').val() === auth.uid && (!data.exists() || !newData.exists())",
+          ".validate": "newData.isString() && newData.val().length <= 200 && newData.val().matches(/^festymesh:\\/\\/join\\?v=1&id=[0-9a-f]{8}&k=[A-Za-z0-9_-]{43}&n=[^&#]{1,96}$/)"
+        },
+
+        // Per-crew mesh settings, owner-only; config/mesh holds the global default with the same shape.
+        "meshConfig": {
+          ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+          ".write": "auth.token.phone_number != null && root.child('groups').child($gid).child('meta').child('createdBy').val() === auth.uid",
+          ".validate": "newData.hasChildren(['enabled', 'chat', 'relay', 'updatedAt'])",
+          "enabled": { ".validate": "newData.isBoolean()" },
+          "chat": { ".validate": "newData.val() === 'off' || newData.val() === 'quick' || newData.val() === 'full'" },
+          "relay": { ".validate": "newData.isBoolean()" },
+          "premade": {
+            ".validate": "newData.hasChildren()",
+            "$code": { ".validate": "$code.matches(/^[0-9]{1,5}$/) && newData.val() === true" }
+          },
+          "updatedAt": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        },
+
         "members": {
           ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
           "$uid": {
@@ -123,8 +146,10 @@
           "$uid": {
             ".write": "auth.token.phone_number != null && auth.uid === $uid && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
             ".validate": "newData.hasChildren(['status', 'updatedAt'])",
-            "status": { ".validate": "newData.val() === 'going' || newData.val() === 'maybe' || newData.val() === 'here'" },
+            "status": { ".validate": "newData.val() === 'going' || newData.val() === 'maybe' || newData.val() === 'here' || newData.val() === 'checkedIn' || newData.val() === 'cleared'" },
             "etaAt": { ".validate": "newData.isNumber()" },
+            // When the status actually happened (device clock); lets a queued offline write lose to a newer relayed one.
+            "at": { ".validate": "newData.isNumber() && newData.val() <= now + 600000 && newData.val() > now - 259200000" },
             "updatedAt": { ".validate": "newData.val() === now" },
             "$other": { ".validate": false }
           }
@@ -190,8 +215,97 @@
       }
     },
 
+    "meshNodes": {
+      "$gid": {
+        ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+        "$uid": {
+          // Which Meshtastic node belongs to whom, so relays can attribute a fix to a member.
+          ".write": "auth.token.phone_number != null && auth.uid === $uid && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+          ".validate": "newData.hasChildren(['nodeNum', 'updatedAt'])",
+          "nodeNum": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 4294967295 && newData.val() % 1 === 0" },
+          "updatedAt": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "relayed": {
+      "$gid": {
+        ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+        "$uid": {
+          // A fix heard over the mesh for another member, uploaded by whoever has signal. Never your own, never a stranger's.
+          ".write": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists() && auth.uid !== $uid && root.child('groups').child($gid).child('members').child($uid).exists()",
+          // fixTs only moves forward, so two relayers racing cannot replace a newer fix with an older one.
+          ".validate": "newData.hasChildren(['lat', 'lng', 'fixTs', 'src', 'relayedBy', 'ts']) && (!data.child('fixTs').exists() || newData.child('fixTs').val() > data.child('fixTs').val())",
+          "lat": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+          "lng": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+          "acc": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "fixTs": { ".validate": "newData.isNumber() && newData.val() <= now + 120000 && newData.val() > now - 86400000" },
+          "src": { ".validate": "newData.val() === 'node'" },
+          "relayedBy": { ".validate": "newData.val() === auth.uid" },
+          "ts": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "relayedIntents": {
+      "$gid": {
+        ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+        "$ref": {
+          ".validate": "$ref.matches(/^(pin:[A-Za-z0-9_-]{1,40}|poi:[A-Za-z0-9_-]{1,40}:[A-Za-z0-9_-]{1,40})$/)",
+          "$uid": {
+            // A status event heard over the mesh for another member; `at` is the owner's own clock and never goes backwards.
+            ".write": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists() && auth.uid !== $uid && root.child('groups').child($gid).child('members').child($uid).exists()",
+            ".validate": "newData.hasChildren(['status', 'at', 'relayedBy', 'ts']) && (!data.child('at').exists() || newData.child('at').val() >= data.child('at').val())",
+            "status": { ".validate": "newData.val() === 'going' || newData.val() === 'maybe' || newData.val() === 'here' || newData.val() === 'checkedIn' || newData.val() === 'cleared'" },
+            "at": { ".validate": "newData.isNumber() && newData.val() <= now + 600000 && newData.val() > now - 86400000" },
+            "etaAt": { ".validate": "newData.isNumber()" },
+            "relayedBy": { ".validate": "newData.val() === auth.uid" },
+            "ts": { ".validate": "newData.val() === now" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    },
+
+    "feed": {
+      "$gid": {
+        ".read": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+        "$key": {
+          // Premade messages heard over the mesh. Keyed uid_at so the same event uploaded by two relayers lands once; never edited.
+          ".write": "auth.token.phone_number != null && root.child('groups').child($gid).child('members').child(auth.uid).exists() && !data.exists()",
+          ".validate": "$key.matches(/^[A-Za-z0-9]{1,128}_[0-9]{1,16}$/) && $key.beginsWith(newData.child('uid').val() + '_') && newData.hasChildren(['uid', 'code', 'at', 'relayedBy', 'ts'])",
+          "uid": { ".validate": "newData.isString() && root.child('groups').child($gid).child('members').child(newData.val()).exists()" },
+          "code": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 65535 && newData.val() % 1 === 0" },
+          "ref": { ".validate": "newData.isString() && newData.val().matches(/^(pin:[A-Za-z0-9_-]{1,40}|poi:[A-Za-z0-9_-]{1,40}:[A-Za-z0-9_-]{1,40})$/)" },
+          "at": { ".validate": "newData.isNumber() && newData.val() <= now + 600000 && newData.val() > now - 86400000" },
+          "relayedBy": { ".validate": "newData.val() === auth.uid" },
+          "ts": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
     "events": {
       ".read": "auth.token.phone_number != null"
+    },
+
+    "config": {
+      // Global mesh defaults, written only from the console or the Admin SDK (which bypasses these rules; the shape is documentation).
+      "mesh": {
+        ".read": "auth.token.phone_number != null",
+        ".validate": "newData.hasChildren(['enabled', 'chat', 'relay', 'updatedAt'])",
+        "enabled": { ".validate": "newData.isBoolean()" },
+        "chat": { ".validate": "newData.val() === 'off' || newData.val() === 'quick' || newData.val() === 'full'" },
+        "relay": { ".validate": "newData.isBoolean()" },
+        "premade": {
+          ".validate": "newData.hasChildren()",
+          "$code": { ".validate": "$code.matches(/^[0-9]{1,5}$/) && newData.val() === true" }
+        },
+        "updatedAt": { ".validate": "newData.val() === now" },
+        "$other": { ".validate": false }
+      }
     }
   }
 }

@@ -150,6 +150,7 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
             "groups/\(groupId)/members/\(uid)": NSNull(),
             "userGroups/\(uid)/\(groupId)": NSNull(),
             "live/\(groupId)/\(uid)": NSNull(),
+            "meshNodes/\(groupId)/\(uid)": NSNull(),
         ])
     }
 
@@ -300,13 +301,118 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
         }
     }
 
-    func setIntent(groupId: String, ref: String, status: IntentStatus?, etaAt: Int64?) async throws {
+    func setIntent(groupId: String, ref: String, status: IntentStatus?, etaAt: Int64?, at: Int64) async throws {
         guard let uid = auth.currentUser?.uid else { throw CrewError.notSignedIn }
         let node = db.reference(withPath: "intents/\(groupId)/\(ref)/\(uid)")
-        guard let status else { write(node, nil); return }
-        var dict: [String: Any] = ["status": status.rawValue, "updatedAt": ServerValue.timestamp()]
-        if let etaAt { dict["etaAt"] = etaAt }
+        // Clearing leaves a tombstone with its time, so a status relayed over the mesh earlier can't bring it back.
+        var dict: [String: Any] = ["status": (status ?? .cleared).rawValue, "at": at, "updatedAt": ServerValue.timestamp()]
+        if status != nil, let etaAt { dict["etaAt"] = etaAt }
         write(node, dict)
+    }
+
+    // MARK: Mesh
+
+    /// Mesh writes are best effort: losing a relay race (`PERMISSION_DENIED` on a stale `fixTs`) or a rule refusal
+    /// must not pop "Couldn't save that" on screen, so this only logs.
+    private func quietWrite(_ ref: DatabaseReference, _ value: Any?) {
+        ref.setValue(value) { error, _ in
+            if let error { NSLog("[Festy] mesh write to %@ failed: %@", ref.url, error.localizedDescription) }
+        }
+    }
+
+    /// One listener per stream; a refused read ends the stream rather than hanging it.
+    private func observe<T>(_ path: String, _ transform: @escaping (DataSnapshot) -> T) -> AsyncStream<T> {
+        AsyncStream { continuation in
+            let ref = db.reference(withPath: path)
+            let handle = ref.observe(.value, with: { continuation.yield(transform($0)) },
+                                     withCancel: { _ in continuation.finish() })
+            continuation.onTermination = { _ in ref.removeObserver(withHandle: handle) }
+        }
+    }
+
+    private static func decodeChildren<T: Decodable>(_ type: T.Type, of snapshot: DataSnapshot) -> [String: T] {
+        var result: [String: T] = [:]
+        for case let child as DataSnapshot in snapshot.children {
+            if let value = child.value, let item = decode(T.self, from: value) { result[child.key] = item }
+        }
+        return result
+    }
+
+    func meshKey(groupId: String) -> AsyncStream<String?> {
+        observe("groups/\(groupId)/meshKey") { $0.value as? String }
+    }
+
+    func setMeshKey(_ invite: String?, groupId: String) async throws {
+        quietWrite(db.reference(withPath: "groups/\(groupId)/meshKey"), invite)
+    }
+
+    func meshConfig(groupId: String) -> AsyncStream<MeshConfig?> {
+        observe("groups/\(groupId)/meshConfig") { $0.value.flatMap { Self.decode(MeshConfig.self, from: $0) } }
+    }
+
+    func setMeshConfig(_ config: MeshConfig, groupId: String) async throws {
+        var dict: [String: Any] = ["enabled": config.enabled, "chat": config.chat.rawValue, "relay": config.relay,
+                                   "updatedAt": ServerValue.timestamp()]
+        if let premade = config.premade {                      // premade/$code: true, as the rules validate it
+            dict["premade"] = Dictionary(uniqueKeysWithValues: premade.map { (String($0), true) })
+        }
+        quietWrite(db.reference(withPath: "groups/\(groupId)/meshConfig"), dict)
+    }
+
+    func globalMeshConfig() -> AsyncStream<MeshConfig?> {
+        observe("config/mesh") { $0.value.flatMap { Self.decode(MeshConfig.self, from: $0) } }
+    }
+
+    func meshNodes(groupId: String) -> AsyncStream<[String: MeshNodeEntry]> {
+        observe("meshNodes/\(groupId)") { Self.decodeChildren(MeshNodeEntry.self, of: $0) }
+    }
+
+    func setMyMeshNode(nodeNum: UInt32?, groupId: String) async throws {
+        guard let uid = auth.currentUser?.uid else { throw CrewError.notSignedIn }
+        let node = db.reference(withPath: "meshNodes/\(groupId)/\(uid)")
+        guard let nodeNum else { quietWrite(node, nil); return }
+        quietWrite(node, ["nodeNum": nodeNum, "updatedAt": ServerValue.timestamp()] as [String: Any])
+    }
+
+    func relayedFixes(groupId: String) -> AsyncStream<[String: RelayedFix]> {
+        observe("relayed/\(groupId)") { Self.decodeChildren(RelayedFix.self, of: $0) }
+    }
+
+    func publishRelayed(_ fix: RelayedFix, for uid: String, groupId: String) async throws {
+        guard let me = auth.currentUser?.uid else { throw CrewError.notSignedIn }
+        var dict: [String: Any] = ["lat": fix.lat, "lng": fix.lng, "fixTs": fix.fixTs, "src": fix.src,
+                                   "relayedBy": me, "ts": ServerValue.timestamp()]
+        if let acc = fix.acc { dict["acc"] = acc }
+        quietWrite(db.reference(withPath: "relayed/\(groupId)/\(uid)"), dict)
+    }
+
+    func relayedIntents(groupId: String) -> AsyncStream<[String: [String: RelayedIntent]]> {
+        observe("relayedIntents/\(groupId)") { snapshot in
+            var result: [String: [String: RelayedIntent]] = [:]
+            for case let byRef as DataSnapshot in snapshot.children {
+                let byUid = Self.decodeChildren(RelayedIntent.self, of: byRef)
+                if !byUid.isEmpty { result[byRef.key] = byUid }
+            }
+            return result
+        }
+    }
+
+    func publishRelayedIntent(_ intent: RelayedIntent, ref: String, for uid: String, groupId: String) async throws {
+        guard let me = auth.currentUser?.uid else { throw CrewError.notSignedIn }
+        var dict: [String: Any] = ["status": intent.status.rawValue, "at": intent.at, "relayedBy": me, "ts": ServerValue.timestamp()]
+        if let etaAt = intent.etaAt { dict["etaAt"] = etaAt }
+        quietWrite(db.reference(withPath: "relayedIntents/\(groupId)/\(ref)/\(uid)"), dict)
+    }
+
+    func feed(groupId: String) -> AsyncStream<[String: FeedEntry]> {
+        observe("feed/\(groupId)") { Self.decodeChildren(FeedEntry.self, of: $0) }
+    }
+
+    func publishFeed(_ entry: FeedEntry, key: String, groupId: String) async throws {
+        guard let me = auth.currentUser?.uid else { throw CrewError.notSignedIn }
+        var dict: [String: Any] = ["uid": entry.uid, "code": entry.code, "at": entry.at, "relayedBy": me, "ts": ServerValue.timestamp()]
+        if let ref = entry.ref { dict["ref"] = ref }
+        quietWrite(db.reference(withPath: "feed/\(groupId)/\(key)"), dict)
     }
 
     // MARK: Precise finding

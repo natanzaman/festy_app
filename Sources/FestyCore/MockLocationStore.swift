@@ -22,6 +22,13 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
     private var intentWatchers: [String: [UUID: AsyncStream<[String: [String: Intent]]>.Continuation]] = [:]
     private var groupPlanFeeds: [String: Feed<[String: PlanItem]>] = [:]
     private var memberPlanFeeds: [String: Feed<[String: [String: PlanItem]]>] = [:]
+    private var meshKeyFeeds: [String: Feed<String?>] = [:]
+    private var meshConfigFeeds: [String: Feed<MeshConfig?>] = [:]
+    private let globalMeshConfigFeed = Feed<MeshConfig?>(nil)
+    private var meshNodeFeeds: [String: Feed<[String: MeshNodeEntry]>] = [:]
+    private var relayedFeeds: [String: Feed<[String: RelayedFix]>] = [:]
+    private var relayedIntentFeeds: [String: Feed<[String: [String: RelayedIntent]]>] = [:]
+    private var feedFeeds: [String: Feed<[String: FeedEntry]>] = [:]
     private var crewsById: [String: (meta: GroupMeta, members: Set<String>)] = [:]
     private var simulation: Task<Void, Never>?
     private let now: @Sendable () -> Int64
@@ -128,14 +135,12 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
         }
     }
 
-    public func setIntent(groupId: String, ref: String, status: IntentStatus?, etaAt: Int64?) async throws {
+    public func setIntent(groupId: String, ref: String, status: IntentStatus?, etaAt: Int64?, at: Int64) async throws {
         let t = now()
+        // Clearing leaves a tombstone, as the database does, so the time of the clear survives for reconciliation.
+        let intent = Intent(status: status ?? .cleared, etaAt: status == nil ? nil : etaAt, updatedAt: t, at: at)
         let (snapshot, targets) = lock.withLock { () -> ([String: [String: Intent]], [AsyncStream<[String: [String: Intent]]>.Continuation]) in
-            if let status {
-                intentsByGroup[groupId, default: [:]][ref, default: [:]][Self.meUid] = Intent(status: status, etaAt: etaAt, updatedAt: t)
-            } else {
-                intentsByGroup[groupId]?[ref]?[Self.meUid] = nil
-            }
+            intentsByGroup[groupId, default: [:]][ref, default: [:]][Self.meUid] = intent
             return (intentsByGroup[groupId] ?? [:], Array((intentWatchers[groupId] ?? [:]).values))
         }
         targets.forEach { $0.yield(snapshot) }
@@ -208,6 +213,7 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
     public func leaveCrew(groupId: String, uid: String) async throws {
         lock.withLock { _ = crewsById[groupId]?.members.remove(uid) }
         lock.withLock { _ = live[groupId]?.removeValue(forKey: uid) }
+        meshNodeFeed(groupId).mutate { $0[uid] = nil }
     }
 
     public func setForeground(groupId: String, foreground: Bool) async throws {
@@ -254,6 +260,80 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
                 self.lock.unlock()
             }
         }
+    }
+
+    // MARK: Mesh
+
+    private func feed<V>(_ gid: String, in table: inout [String: Feed<V>], initial: V) -> Feed<V> {
+        if let f = table[gid] { return f }
+        let f = Feed<V>(initial); table[gid] = f; return f
+    }
+    private func meshKeyFeed(_ gid: String) -> Feed<String?> { lock.withLock { feed(gid, in: &meshKeyFeeds, initial: nil) } }
+    private func meshConfigFeed(_ gid: String) -> Feed<MeshConfig?> { lock.withLock { feed(gid, in: &meshConfigFeeds, initial: nil) } }
+    private func meshNodeFeed(_ gid: String) -> Feed<[String: MeshNodeEntry]> { lock.withLock { feed(gid, in: &meshNodeFeeds, initial: [:]) } }
+    private func relayedFeed(_ gid: String) -> Feed<[String: RelayedFix]> { lock.withLock { feed(gid, in: &relayedFeeds, initial: [:]) } }
+    private func relayedIntentFeed(_ gid: String) -> Feed<[String: [String: RelayedIntent]]> { lock.withLock { feed(gid, in: &relayedIntentFeeds, initial: [:]) } }
+    private func feedFeed(_ gid: String) -> Feed<[String: FeedEntry]> { lock.withLock { feed(gid, in: &feedFeeds, initial: [:]) } }
+
+    public func meshKey(groupId: String) -> AsyncStream<String?> { meshKeyFeed(groupId).stream() }
+    public func setMeshKey(_ invite: String?, groupId: String) async throws { meshKeyFeed(groupId).mutate { $0 = invite } }
+
+    public func meshConfig(groupId: String) -> AsyncStream<MeshConfig?> { meshConfigFeed(groupId).stream() }
+    public func setMeshConfig(_ config: MeshConfig, groupId: String) async throws {
+        var stamped = config
+        stamped.updatedAt = now()
+        meshConfigFeed(groupId).mutate { $0 = stamped }
+    }
+    public func globalMeshConfig() -> AsyncStream<MeshConfig?> { globalMeshConfigFeed.stream() }
+
+    public func meshNodes(groupId: String) -> AsyncStream<[String: MeshNodeEntry]> { meshNodeFeed(groupId).stream() }
+    public func setMyMeshNode(nodeNum: UInt32?, groupId: String) async throws {
+        let entry = nodeNum.map { MeshNodeEntry(nodeNum: $0, updatedAt: now()) }
+        meshNodeFeed(groupId).mutate { $0[Self.meUid] = entry }
+    }
+
+    public func relayedFixes(groupId: String) -> AsyncStream<[String: RelayedFix]> { relayedFeed(groupId).stream() }
+    public func publishRelayed(_ fix: RelayedFix, for uid: String, groupId: String) async throws {
+        var stamped = fix
+        stamped.relayedBy = Self.meUid
+        stamped.ts = now()
+        relayedFeed(groupId).mutate { $0[uid] = stamped }
+    }
+
+    public func relayedIntents(groupId: String) -> AsyncStream<[String: [String: RelayedIntent]]> { relayedIntentFeed(groupId).stream() }
+    public func publishRelayedIntent(_ intent: RelayedIntent, ref: String, for uid: String, groupId: String) async throws {
+        var stamped = intent
+        stamped.relayedBy = Self.meUid
+        stamped.ts = now()
+        relayedIntentFeed(groupId).mutate { $0[ref, default: [:]][uid] = stamped }
+    }
+
+    public func feed(groupId: String) -> AsyncStream<[String: FeedEntry]> { feedFeed(groupId).stream() }
+    public func publishFeed(_ entry: FeedEntry, key: String, groupId: String) async throws {
+        var stamped = entry
+        stamped.relayedBy = Self.meUid
+        stamped.ts = now()
+        feedFeed(groupId).mutate { $0[key] = stamped }
+    }
+
+    /// For demos and tests: a fix another phone relayed for `uid` (simulated friends can't upload their own).
+    public func seedRelayed(groupId: String, uid: String, _ fix: RelayedFix) {
+        relayedFeed(groupId).mutate { $0[uid] = fix }
+    }
+
+    /// For demos and tests: which node each simulated friend carries.
+    public func seedMeshNodes(groupId: String, _ nodes: [String: MeshNodeEntry]) {
+        meshNodeFeed(groupId).mutate { $0.merge(nodes) { _, new in new } }
+    }
+
+    /// For demos and tests: the crew's config as if the owner had written it (nil clears it).
+    public func seedMeshConfig(groupId: String, _ config: MeshConfig?) {
+        meshConfigFeed(groupId).mutate { $0 = config }
+    }
+
+    /// For demos and tests: the console-written global default.
+    public func seedGlobalMeshConfig(_ config: MeshConfig?) {
+        globalMeshConfigFeed.mutate { $0 = config }
     }
 
     // MARK: Simulation

@@ -279,7 +279,7 @@ final class CrewModel {
         }
         intentsTask?.cancel()
         intentsTask = Task { [store] in
-            for await snapshot in store.intents(groupId: crew.groupId) { self.intents = snapshot }
+            for await snapshot in store.intents(groupId: crew.groupId) { self.intents = Self.visibleIntents(snapshot) }
         }
         planTasks.forEach { $0.cancel() }
         planTasks = [
@@ -592,17 +592,26 @@ final class CrewModel {
 
     func myStatus(for place: PlaceRef) -> IntentStatus? { intents[place.string]?[myUid]?.status }
 
+    /// A `cleared` entry is a tombstone kept for reconciliation; to the screens it is no status at all.
+    static func visibleIntents(_ snapshot: [String: [String: Intent]]) -> [String: [String: Intent]] {
+        snapshot.compactMapValues { byUid in
+            let visible = byUid.filter { $0.value.status != .cleared }
+            return visible.isEmpty ? nil : visible
+        }
+    }
+
     func setMyStatus(_ status: IntentStatus?, for place: PlaceRef) async {
         guard let gid = groupId else { return }
         await run { [self] in try await store.setIntent(groupId: gid, ref: place.string, status: status, etaAt: nil) }
     }
 
-    /// Everyone with a status on this place, going/here first.
+    /// Everyone with a status on this place, checked in/here first.
     func people(for place: PlaceRef) -> [(uid: String, name: String, status: IntentStatus)] {
-        let order: [IntentStatus: Int] = [.here: 0, .going: 1, .maybe: 2]
+        let order: [IntentStatus: Int] = [.checkedIn: 0, .here: 1, .going: 2, .maybe: 3, .cleared: 4]
+        let last = order.count                                 // a status this build doesn't know sorts last rather than crashing
         return (intents[place.string] ?? [:])
             .map { (uid: $0.key, name: profiles[$0.key]?.displayName ?? "…", status: $0.value.status) }
-            .sorted { (order[$0.status]!, $0.name) < (order[$1.status]!, $1.name) }
+            .sorted { (order[$0.status] ?? last, $0.name) < (order[$1.status] ?? last, $1.name) }
     }
 
     func canDelete(_ pin: Pin) -> Bool {
@@ -668,6 +677,8 @@ final class CrewModel {
     }
 
     /// Throttle: at most one write every 5 s while moving (schema starting value), every second while navigating.
+    /// A heartbeat keeps the fix's true time: `lastSeen` carries freshness, and a restamped `fixTs` would beat a newer
+    /// mesh fix under newest-fix-wins.
     private func publish(_ fix: CLLocation, asHeartbeat: Bool = false) {
         if !asHeartbeat { lastFix = fix; myLocation = fix }
         checkArrival(fix)
@@ -679,7 +690,7 @@ final class CrewModel {
                           acc: fix.horizontalAccuracy >= 0 ? fix.horizontalAccuracy : nil,
                           heading: fix.course >= 0 ? fix.course : nil,
                           speed: fix.speed >= 0 ? fix.speed : nil,
-                          fixTs: asHeartbeat ? t : Int64(fix.timestamp.timeIntervalSince1970 * 1000),
+                          fixTs: Int64(fix.timestamp.timeIntervalSince1970 * 1000),
                           sharing: .live, online: true, lastSeen: t, foreground: isForeground, navTo: navTargetUid))
     }
 

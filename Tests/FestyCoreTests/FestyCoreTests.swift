@@ -147,7 +147,7 @@ final class PinTests: XCTestCase {
         XCTAssertEqual(set?["pin:a"]?[MockLocationStore.meUid]?.status, .going)
         try await store.setIntent(groupId: "g", ref: "pin:a", status: nil, etaAt: nil)
         let cleared = await it.next()
-        XCTAssertNil(cleared?["pin:a"]?[MockLocationStore.meUid])
+        XCTAssertEqual(cleared?["pin:a"]?[MockLocationStore.meUid]?.status, .cleared)   // a tombstone, not a delete (mesh plan)
     }
 
     func testArrivalFlipsOnlyGoingPinsWithinRadiusAndGoodAccuracy() {

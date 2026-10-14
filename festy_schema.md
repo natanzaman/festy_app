@@ -3,6 +3,8 @@
 As of Sep 30, 2026. Exported from the Festy schema doc in claude.ai; that doc is the source of truth.
 
 > **Sync this change to the claude.ai schema doc.** Updated 5 Oct 2026: festival venue data now ships as bundles, `meta.eventId` is validated, and a crew picks its festival when it is created (see "Festival data" below).
+>
+> **Sync this change too.** Updated 14 Oct 2026 (mesh plan phase 2): new nodes `groups/$gid/meshKey`, `groups/$gid/meshConfig`, `config/mesh`, `meshNodes/`, `relayedIntents/`, `feed/`; `relayed/` is now specified and enforced; `intents` gains `checkedIn`/`cleared` and an optional `at`. The master copy in claude.ai still needs the same edit.
 
 ## Overview
 
@@ -30,13 +32,19 @@ Conventions: coordinates are WGS84 degrees; timestamps are milliseconds since ep
 ├── joinCodes/$code                     code → groupId               phase 1
 ├── groups/$gid/meta                    crew meta                    phase 1
 ├── groups/$gid/members/$uid            crew members                 phase 1
+├── groups/$gid/meshKey                 festymesh:// invite string   phase 4
+├── groups/$gid/meshConfig              crew mesh settings           phase 4
+├── config/mesh                         global mesh defaults         phase 4
 ├── live/$gid/$uid                      latest fix and presence      phase 1
-├── relayed/$gid/$uid                   friend-relayed fixes         phase 4
+├── relayed/$gid/$uid                   friend-relayed node fixes    phase 4
+├── meshNodes/$gid/$uid                 node number per member       phase 4
 ├── pins/$gid/$pinId                    custom pins, meetups         phase 2
-├── intents/$gid/$ref/$uid              going / maybe / here         phase 2
+├── intents/$gid/$ref/$uid              going / maybe / here / ...   phase 2
+├── relayedIntents/$gid/$ref/$uid       friend-relayed intents       phase 4
+├── feed/$gid/$uid_$at                  relayed premade messages     phase 4
 ├── groupPlan/$gid/$itemId              shared crew schedule         phase 2
 ├── memberPlans/$gid/$uid/$itemId       each person's plans          phase 2
-├── niTokens/$gid/$uid                  Nearby Interaction tokens    phase 4
+├── finds/$gid/$targetUid               Nearby Interaction requests  phase 4
 └── events/$eid                         festival advert (bundle info) phase 3 (venues are in bundles)
     ├── meta                            dates, bounds, map
     ├── pois/$poiId                     stages, water, food
@@ -151,8 +159,9 @@ Crews drop their own pins, turn any pin or stage into a meetup, and mark whether
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| status | "going", "maybe" or "here" | "here" is set automatically on arrival |
+| status | "going", "maybe", "here", "checkedIn" or "cleared" | "here" is set automatically on arrival; "checkedIn" counts as attending; "cleared" is a tombstone that outranks an older relayed status and never reaches the UI |
 | etaAt | number, optional | When they expect to arrive |
+| at | number, optional | When the status happened (device clock); rules accept `now - 72 h < at <= now + 10 min`. The app reads `eventTime = at ?? updatedAt`, so a queued offline write loses to a newer relayed one |
 | updatedAt | number | Server timestamp |
 
 Arrival: when a member's fix lands within about 25 m of a target they marked "going", the app flips their intent to "here" (starting value). "Let everyone know where I'm going" is just a pin or a tapped stage plus a "going" intent; it needs no node of its own.
@@ -198,13 +207,62 @@ A crew made for a festival expires two days after the festival ends. Venue posit
 
 ## Offline and no-signal mode (phase 4)
 
-Offline writes already work through the SDK's local cache; true no-signal mode adds a LoRa mesh relay and precise pointing. The relay design below is being built per `docs/mesh-integration-plan.md` (approved 2026-10-14), which also adds `groups/$gid/meshKey`, `groups/$gid/meshConfig`, `config/mesh`, `meshNodes/`, `relayedIntents/`, `feed/` and an `at` field on `intents`; phase 2 of that plan writes them into this document and the rules.
+Offline writes already work through the SDK's local cache; true no-signal mode adds a LoRa mesh relay and precise pointing. The relay design is built per `docs/mesh-integration-plan.md` (approved 2026-10-14). The nodes below are enforced by the rules as described; every rule also requires a phone-verified account (`auth.token.phone_number != null`).
 
-- **Queued writes.** With disk persistence on, the Firebase SDK queues writes while offline and sends them on reconnect. Each write overwrites `live/$gid/$uid`, so only the newest fix survives, and `fixTs` keeps its true age.
-- **Relay over the LoRa mesh (was Multipeer Connectivity).** Each member's Meshtastic node broadcasts its GPS position on the crew's encrypted channel (MeshKit, `~/lora_project`, spec `spec/PROTOCOL.md`); phones hear every node within radio range through their own node. Any phone with signal uploads the fixes it hears to `relayed/$gid/$uid` with `relayedBy` (its own uid), `fixTs` (the node's fix time) and `src: node`. Readers show whichever of `live` or `relayed` has the newer `fixTs`. Hop limit is the mesh's (3), not a schema field.
-- **Nearby Interaction.** The "point me to my friend" view needs each phone's discovery token. Store it at `niTokens/$gid/$uid` (token as base64, `updatedAt`) when the view opens, since tokens are per session. It needs UWB-equipped iPhones on both ends.
+- **Queued writes.** With disk persistence on, the Firebase SDK queues writes while offline and sends them on reconnect. Each write overwrites `live/$gid/$uid`, so only the newest fix survives, and `fixTs` keeps its true age (the heartbeat refreshes `lastSeen`, not `fixTs`).
+- **Relay over the LoRa mesh (was Multipeer Connectivity).** Each member's Meshtastic node broadcasts its GPS position on the crew's encrypted channel (MeshKit, `~/lora_project`, spec `spec/PROTOCOL.md`); phones hear every node within radio range through their own node. Any phone with signal uploads the fixes it hears to `relayed/$gid/$uid`. Readers show whichever of `live` or `relayed` has the newer `fixTs` (merge rules in the plan). Hop limit is the mesh's (3), not a schema field.
+- **Nearby Interaction.** The "point me to my friend" view exchanges discovery tokens through `finds/$gid/$targetUid` (requester and target only; see the rules file). It needs UWB-equipped iPhones on both ends.
 
-Both peer frameworks are built around the app being in the foreground, so relay mostly helps while phones are awake and pointing is a foreground-only view. Prototype on two phones in a crowd before committing to phase 4.
+`groups/$gid/meshKey` — a single string, the crew's `festymesh://` invite (channel id, key and crew name). Members read it; only the crew owner (`meta.createdBy`) writes it, and only to create it when absent or to delete it (rotation is delete then create; no overwrite). Validated: string, at most 200 characters, matching `^festymesh://join?v=1&id=[0-9a-f]{8}&k=[A-Za-z0-9_-]{43}&n=[^&#]{1,96}$`. The Keychain copy on the owner's phone is canonical; a QR of the same string is the offline fallback.
+
+`groups/$gid/meshConfig` — per-crew mesh settings, read by members, written only by the crew owner. `config/mesh` holds the global default with the same shape; any phone-verified account reads it and no client can write it (it is set from the console or the Admin SDK, which bypasses rules). Hardcoded fallback when neither exists: enabled, chat `quick`, relay on, all premade codes.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| enabled | boolean | Required |
+| chat | "off", "quick" or "full" | Required; `full` (free text) is defined but its UI is deferred |
+| relay | boolean | Required; whether members upload what they hear |
+| premade/$code | `true` | Optional map of enabled premade message codes; keys are 1 to 5 digits |
+| updatedAt | number | Required, server timestamp |
+
+`meshNodes/$gid/$uid` — which Meshtastic node belongs to which member, so a relayer can attribute a heard fix. Members read; each member writes or deletes only their own entry (the leave-crew multi-path update also removes it).
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| nodeNum | number | Integer 1 to 4294967295 (the node's 32-bit id) |
+| updatedAt | number | Server timestamp |
+
+`relayed/$gid/$uid` — the newest fix heard over the mesh for member `$uid`. Members read. Any member writes it for **another** member (`auth.uid != $uid`, and `$uid` must be a member); your own position comes only from `live/`. Relay attribution is honest-insider only (any member could forge a fix; accepted, see the plan).
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| lat, lng | number | WGS84 degrees, same ranges as `live` |
+| acc | number, optional | Metres, ≥ 0 |
+| fixTs | number | The node's fix time; rules accept `now - 24 h < fixTs <= now + 120 s`, and it must be strictly greater than the stored `fixTs`, so two relayers racing cannot replace a newer fix with an older one (`PERMISSION_DENIED` for the loser) |
+| src | "node" | Only value |
+| relayedBy | string | Must equal the writer's uid |
+| ts | number | Server timestamp |
+
+`relayedIntents/$gid/$ref/$uid` — a status event heard over the mesh for member `$uid` on a pin or venue ref (`$ref` has the same `pin:`/`poi:` format as `intents`). Same read and write rules as `relayed`. The app merges it with `intents` by `at`.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| status | "going", "maybe", "here", "checkedIn" or "cleared" | `cleared` is a tombstone |
+| at | number | When it happened on the owner's clock; `now - 24 h < at <= now + 10 min`, and never less than the stored `at` (equal is fine) |
+| etaAt | number, optional | |
+| relayedBy | string | Must equal the writer's uid |
+| ts | number | Server timestamp |
+
+`feed/$gid/$key` — premade messages heard over the mesh. `$key` is `<uid>_<at>` (`^[A-Za-z0-9]{1,128}_[0-9]{1,16}$`, and it must begin with the entry's `uid` plus `_`), so the same message uploaded by two relayers lands once. Members read; any member creates an entry, and nothing can be edited or deleted by clients (create-only).
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| uid | string | The member who sent the message; must be a member of `$gid` |
+| code | number | Premade message code, integer 1 to 65535 |
+| ref | string, optional | A `pin:` or `poi:` ref the message is about |
+| at | number | When it was sent (sender's clock); `now - 24 h < at <= now + 10 min` |
+| relayedBy | string | Must equal the writer's uid |
+| ts | number | Server timestamp |
 
 ## Security rules
 
@@ -217,13 +275,19 @@ Everything under a crew is readable only by that crew's members, and each member
 | `joinCodes/$code` | Any signed-in user, by exact code | Crew owner |
 | `groups/$gid/meta` | Members | Owner |
 | `groups/$gid/members/$uid` | Members | Self to join or leave; owner to remove |
+| `groups/$gid/meshKey` | Members | Owner, create-once or delete |
+| `groups/$gid/meshConfig` | Members | Owner |
+| `config/mesh` | Any signed-in user | Nobody (console / Admin SDK) |
 | `live/$gid/$uid` | Members | That member |
-| `relayed/$gid/$uid` | Members | Any member, with `relayedBy` = self |
+| `relayed/$gid/$uid` | Members | Any other member, for a member; `relayedBy` = self, `fixTs` strictly newer |
+| `meshNodes/$gid/$uid` | Members | That member (incl. delete) |
 | `pins/$gid/$pinId` | Members | Any member creates; creator or owner edits |
 | `intents/$gid/$ref/$uid` | Members | That member |
+| `relayedIntents/$gid/$ref/$uid` | Members | Any other member, for a member; `relayedBy` = self, `at` never decreases |
+| `feed/$gid/$key` | Members | Any member, create-only; `uid` is a member, key starts with `uid_` |
 | `groupPlan/$gid/$itemId` | Members | Any member |
 | `memberPlans/$gid/$uid/$itemId` | Members | That member |
-| `niTokens/$gid/$uid` | Members | That member |
+| `finds/$gid/$targetUid` | Requester and target | Requester creates/ends, target answers, either removes |
 | `events/**` | Any signed-in user | Admin only |
 
 The membership check, shown on `live`:
@@ -337,12 +401,13 @@ struct Pin: Codable {
     var expiresAt: Int64?
 }
 
-enum IntentStatus: String, Codable { case going, maybe, here }
+enum IntentStatus: String, Codable { case going, maybe, here, checkedIn, cleared }
 
 // intents/$gid/$ref/$uid
 struct Intent: Codable {
     var status: IntentStatus
     var etaAt: Int64?
+    var at: Int64?               // when it happened (device clock); eventTime = at ?? updatedAt
     var updatedAt: Int64
 }
 

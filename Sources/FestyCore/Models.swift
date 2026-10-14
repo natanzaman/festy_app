@@ -83,20 +83,38 @@ public struct LiveLocation: Codable, Equatable, Sendable {
     public var lastSeen: Int64?
     public var foreground: Bool?        // the app is open on screen (needed for precise finding)
     public var navTo: String?           // uid of the friend I'm navigating to; they speed up their updates
+    /// Where this entry came from after the merge (cloud live/, a relayed fix, or the local mesh). In-memory only:
+    /// it is never written to the database, so it is left out of the coding keys.
+    public var source: FixSource = .cloud
+
+    enum CodingKeys: String, CodingKey {
+        case lat, lng, acc, heading, speed, fixTs, ts, battery, zoneId, sharing, online, lastSeen, foreground, navTo
+    }
 
     public init(lat: Double? = nil, lng: Double? = nil, acc: Double? = nil, heading: Double? = nil,
                 speed: Double? = nil, fixTs: Int64? = nil, ts: Int64? = nil, battery: Double? = nil,
                 zoneId: String? = nil, sharing: SharingState = .live, online: Bool = true,
-                lastSeen: Int64? = nil, foreground: Bool? = nil, navTo: String? = nil) {
+                lastSeen: Int64? = nil, foreground: Bool? = nil, navTo: String? = nil, source: FixSource = .cloud) {
         self.foreground = foreground; self.navTo = navTo
         self.lat = lat; self.lng = lng; self.acc = acc; self.heading = heading
         self.speed = speed; self.fixTs = fixTs; self.ts = ts; self.battery = battery
         self.zoneId = zoneId; self.sharing = sharing; self.online = online; self.lastSeen = lastSeen
+        self.source = source
     }
 
     public var coordinate: CLLocationCoordinate2D? {
         guard let lat, let lng else { return nil }
         return CLLocationCoordinate2D(latitude: lat, longitude: lng)
+    }
+
+    /// The 60 s "still here" write: presence is refreshed, the fix keeps its true time. Restamping `fixTs` would let a
+    /// stale coordinate beat a newer mesh fix under newest-fix-wins.
+    public func heartbeat(nowMs: Int64) -> LiveLocation {
+        var copy = self
+        copy.lastSeen = nowMs
+        copy.ts = nowMs
+        copy.online = true
+        return copy
     }
 }
 
@@ -144,17 +162,23 @@ public struct Pin: Codable, Equatable, Sendable {
     public static func ref(_ pinId: String) -> String { PlaceRef.pin(pinId).string }
 }
 
-public enum IntentStatus: String, Codable, Sendable { case going, maybe, here }
+/// `cleared` is a tombstone: it keeps the time a status was removed so an older relayed status can't bring it back.
+/// The UI never sees it.
+public enum IntentStatus: String, Codable, Sendable { case going, maybe, here, checkedIn, cleared }
 
 // intents/$gid/$ref/$uid
 public struct Intent: Codable, Equatable, Sendable {
     public var status: IntentStatus
     public var etaAt: Int64?
-    public var updatedAt: Int64
+    public var updatedAt: Int64         // server time of the write
+    public var at: Int64?               // when it happened on the phone; a queued offline write lands later with the true time
 
-    public init(status: IntentStatus, etaAt: Int64? = nil, updatedAt: Int64 = 0) {
-        self.status = status; self.etaAt = etaAt; self.updatedAt = updatedAt
+    public init(status: IntentStatus, etaAt: Int64? = nil, updatedAt: Int64 = 0, at: Int64? = nil) {
+        self.status = status; self.etaAt = etaAt; self.updatedAt = updatedAt; self.at = at
     }
+
+    /// The time to reconcile on: entries written before `at` existed fall back to the server time.
+    public var eventTime: Int64 { at ?? updatedAt }
 }
 
 // groupPlan/$gid/$itemId and memberPlans/$gid/$uid/$itemId

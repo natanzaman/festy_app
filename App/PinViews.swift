@@ -362,6 +362,12 @@ struct PlaceDetailView: View {
     }
 
     private func label(_ status: IntentStatus) -> String {
-        switch status { case .going: "Going"; case .maybe: "Maybe"; case .here: "Here" }
+        switch status {
+        case .going: "Going"
+        case .maybe: "Maybe"
+        case .here: "Here"
+        case .checkedIn: "Checked in"
+        case .cleared: ""                                      // a tombstone; CrewModel filters it out before it gets here
+        }
     }
 }

@@ -16,7 +16,7 @@ public extension Notification.Name {
 }
 
 public enum CrewError: Error, Equatable, LocalizedError, Sendable {
-    case invalidCode, codeNotFound, codeExpired, notSignedIn
+    case invalidCode, codeNotFound, codeExpired, notSignedIn, notSupported
 
     public var errorDescription: String? {
         switch self {
@@ -24,6 +24,7 @@ public enum CrewError: Error, Equatable, LocalizedError, Sendable {
         case .codeNotFound: "No crew uses that code."
         case .codeExpired: "That code has expired."
         case .notSignedIn: "Not signed in yet."
+        case .notSupported: "This store can't do that."
         }
     }
 }
@@ -66,8 +67,10 @@ public protocol LocationStore: Sendable {
     func deletePin(groupId: String, pinId: String) async throws
     /// Streams everyone's going/maybe/here statuses: ref ("pin:<id>") -> uid -> intent.
     func intents(groupId: String) -> AsyncStream<[String: [String: Intent]]>
-    /// Sets my status for a pin or venue spot; nil removes it.
-    func setIntent(groupId: String, ref: String, status: IntentStatus?, etaAt: Int64?) async throws
+    /// Sets my status for a pin or venue spot. `at` is when it happened on my phone (a queued offline write lands later
+    /// with the true time); nil status writes a `cleared` tombstone rather than deleting, so an older relayed status
+    /// can't resurrect it.
+    func setIntent(groupId: String, ref: String, status: IntentStatus?, etaAt: Int64?, at: Int64) async throws
 
     /// Streams the shared crew schedule, keyed by item id.
     func groupPlan(groupId: String) -> AsyncStream<[String: PlanItem]>
@@ -93,6 +96,30 @@ public protocol LocationStore: Sendable {
     func publish(_ location: LiveLocation, groupId: String) async throws
     /// Streams every crew member's latest fix, keyed by uid.
     func crewLocations(groupId: String) -> AsyncStream<[String: LiveLocation]>
+
+    // LoRa mesh (docs/mesh-integration-plan.md). All streams yield the current value first, then every change.
+    /// The crew's `festymesh://` invite at groups/$gid/meshKey (nil: none yet). The owner writes it once; members read it.
+    func meshKey(groupId: String) -> AsyncStream<String?>
+    func setMeshKey(_ invite: String?, groupId: String) async throws
+    /// The owner's per-crew mesh settings (nil: never written, so the global default applies).
+    func meshConfig(groupId: String) -> AsyncStream<MeshConfig?>
+    func setMeshConfig(_ config: MeshConfig, groupId: String) async throws
+    /// config/mesh: the default we set from the console.
+    func globalMeshConfig() -> AsyncStream<MeshConfig?>
+    /// Who carries which node, keyed by uid.
+    func meshNodes(groupId: String) -> AsyncStream<[String: MeshNodeEntry]>
+    /// Records (or with nil, deletes) my own node at meshNodes/$gid/$me.
+    func setMyMeshNode(nodeNum: UInt32?, groupId: String) async throws
+    /// Friends' node positions uploaded by phones with service, keyed by uid.
+    func relayedFixes(groupId: String) -> AsyncStream<[String: RelayedFix]>
+    /// Uploads a friend's node position (relayedBy and ts are set by the store).
+    func publishRelayed(_ fix: RelayedFix, for uid: String, groupId: String) async throws
+    /// Status events heard over the mesh and uploaded for their owners: ref -> uid -> intent.
+    func relayedIntents(groupId: String) -> AsyncStream<[String: [String: RelayedIntent]]>
+    func publishRelayedIntent(_ intent: RelayedIntent, ref: String, for uid: String, groupId: String) async throws
+    /// Premade messages, keyed by "$uid_$at".
+    func feed(groupId: String) -> AsyncStream<[String: FeedEntry]>
+    func publishFeed(_ entry: FeedEntry, key: String, groupId: String) async throws
 }
 
 public extension LocationStore {
@@ -100,4 +127,24 @@ public extension LocationStore {
     func createCrew(name: String, uid: String, expiresAt: Int64) async throws -> CrewInfo {
         try await createCrew(name: name, uid: uid, expiresAt: expiresAt, eventId: nil)
     }
+
+    /// Sets my status as of now.
+    func setIntent(groupId: String, ref: String, status: IntentStatus?, etaAt: Int64?) async throws {
+        try await setIntent(groupId: groupId, ref: ref, status: status, etaAt: etaAt, at: Int64(Date().timeIntervalSince1970 * 1000))
+    }
+
+    // A store without a mesh behaves as if nothing was ever written: streams end at once, writes are refused.
+    func meshKey(groupId: String) -> AsyncStream<String?> { AsyncStream { $0.finish() } }
+    func setMeshKey(_ invite: String?, groupId: String) async throws { throw CrewError.notSupported }
+    func meshConfig(groupId: String) -> AsyncStream<MeshConfig?> { AsyncStream { $0.finish() } }
+    func setMeshConfig(_ config: MeshConfig, groupId: String) async throws { throw CrewError.notSupported }
+    func globalMeshConfig() -> AsyncStream<MeshConfig?> { AsyncStream { $0.finish() } }
+    func meshNodes(groupId: String) -> AsyncStream<[String: MeshNodeEntry]> { AsyncStream { $0.finish() } }
+    func setMyMeshNode(nodeNum: UInt32?, groupId: String) async throws { throw CrewError.notSupported }
+    func relayedFixes(groupId: String) -> AsyncStream<[String: RelayedFix]> { AsyncStream { $0.finish() } }
+    func publishRelayed(_ fix: RelayedFix, for uid: String, groupId: String) async throws { throw CrewError.notSupported }
+    func relayedIntents(groupId: String) -> AsyncStream<[String: [String: RelayedIntent]]> { AsyncStream { $0.finish() } }
+    func publishRelayedIntent(_ intent: RelayedIntent, ref: String, for uid: String, groupId: String) async throws { throw CrewError.notSupported }
+    func feed(groupId: String) -> AsyncStream<[String: FeedEntry]> { AsyncStream { $0.finish() } }
+    func publishFeed(_ entry: FeedEntry, key: String, groupId: String) async throws { throw CrewError.notSupported }
 }

@@ -1,0 +1,44 @@
+import Foundation
+
+/// Where a position came from: the friend's own phone (live/), another phone relaying their node (relayed/),
+/// or this phone's own node hearing theirs over LoRa.
+public enum FixSource: String, Codable, Sendable { case cloud, relayed, mesh }
+
+/// A position heard over the mesh, before it is attributed to a uid.
+public struct MeshFix: Codable, Equatable, Sendable {
+    public var nodeNum: UInt32
+    public var lat: Double
+    public var lng: Double
+    public var altitudeM: Double?
+    public var fixTimeMs: Int64         // the node's own stamp on the position packet
+    public var gpsTimestampMs: Int64?   // the GPS fix time inside the packet, when the node sent one
+    public var receivedAtMs: Int64      // this phone's clock when the packet arrived
+
+    public init(nodeNum: UInt32, lat: Double, lng: Double, altitudeM: Double? = nil, fixTimeMs: Int64,
+                gpsTimestampMs: Int64? = nil, receivedAtMs: Int64) {
+        self.nodeNum = nodeNum; self.lat = lat; self.lng = lng; self.altitudeM = altitudeM
+        self.fixTimeMs = fixTimeMs; self.gpsTimestampMs = gpsTimestampMs; self.receivedAtMs = receivedAtMs
+    }
+
+    /// The time this fix competes with under newest-fix-wins.
+    public func resolvedTimeMs(nowMs: Int64) -> Int64 {
+        MeshFixTime.resolve(fixTimeMs: fixTimeMs, gpsTimestampMs: gpsTimestampMs, receivedAtMs: receivedAtMs, nowMs: nowMs)
+    }
+}
+
+/// Picks the time of a mesh fix. Node clocks drift (no network time without GPS lock), so a stamp is trusted only when it
+/// sits plausibly near the moment the packet arrived; otherwise the arrival time is the best we have.
+public enum MeshFixTime {
+    public static let pastToleranceMs: Int64 = 15 * 60_000
+    public static let futureToleranceMs: Int64 = 60_000
+
+    public static func resolve(fixTimeMs: Int64, gpsTimestampMs: Int64?, receivedAtMs: Int64, nowMs: Int64) -> Int64 {
+        // A stamp can be stale (a store-and-forward hop) but never ahead of both the arrival and the phone's clock.
+        let upper = min(receivedAtMs, nowMs) + futureToleranceMs
+        let lower = receivedAtMs - pastToleranceMs
+        func plausible(_ t: Int64) -> Bool { t >= lower && t <= upper }
+        if let gps = gpsTimestampMs, gps > 0, plausible(gps) { return gps }
+        if fixTimeMs > 0, plausible(fixTimeMs) { return fixTimeMs }
+        return receivedAtMs
+    }
+}
