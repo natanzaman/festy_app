@@ -15,7 +15,7 @@ Realtime Database fits better than Firestore here. Location writes arrive every 
 | 1 · Friend finder (now) | Accounts, crews, join codes, live location, presence | MapKit default |
 | 2 · Plan together | Pins, meetup spots, who's going, crew and personal schedules | MapKit default |
 | 3 · Festival map | Stages, zones, set times, "near Main Stage" labels | Custom overlay |
-| 4 · No-signal mode | Friend-relayed fixes over Multipeer, Nearby Interaction pointing | Any |
+| 4 · No-signal mode | LoRa mesh positions and status events (MeshKit), relayed to the cloud by any phone with service; Nearby Interaction pointing | Any |
 
 **Phase 1 starts local.** The app talks to a `LocationStore` protocol, and the first implementation is a `MockLocationStore` that keeps these models in memory and simulates a few friends moving. Firebase comes in as a second implementation of the same protocol, tested first against the Firebase Local Emulator Suite, once two real phones need to see each other.
 
@@ -198,10 +198,10 @@ A crew made for a festival expires two days after the festival ends. Venue posit
 
 ## Offline and no-signal mode (phase 4)
 
-Offline writes already work through the SDK's local cache; true no-signal mode adds friend-to-friend relay and precise pointing, and both need device testing before this part of the schema is locked.
+Offline writes already work through the SDK's local cache; true no-signal mode adds a LoRa mesh relay and precise pointing. The relay design below is being built per `docs/mesh-integration-plan.md` (approved 2026-10-14), which also adds `groups/$gid/meshKey`, `groups/$gid/meshConfig`, `config/mesh`, `meshNodes/`, `relayedIntents/`, `feed/` and an `at` field on `intents`; phase 2 of that plan writes them into this document and the rules.
 
 - **Queued writes.** With disk persistence on, the Firebase SDK queues writes while offline and sends them on reconnect. Each write overwrites `live/$gid/$uid`, so only the newest fix survives, and `fixTs` keeps its true age.
-- **Relay over Multipeer Connectivity.** Nearby phones swap small packets: `v`, `gid`, `uid`, `lat`, `lng`, `acc`, `fixTs`, `hop`. Any phone with signal uploads its friends' packets to `relayed/$gid/$uid`, adding `relayedBy` (its own uid). Readers show whichever of `live` or `relayed` has the newer `fixTs`. Cap `hop` at 2 to start.
+- **Relay over the LoRa mesh (was Multipeer Connectivity).** Each member's Meshtastic node broadcasts its GPS position on the crew's encrypted channel (MeshKit, `~/lora_project`, spec `spec/PROTOCOL.md`); phones hear every node within radio range through their own node. Any phone with signal uploads the fixes it hears to `relayed/$gid/$uid` with `relayedBy` (its own uid), `fixTs` (the node's fix time) and `src: node`. Readers show whichever of `live` or `relayed` has the newer `fixTs`. Hop limit is the mesh's (3), not a schema field.
 - **Nearby Interaction.** The "point me to my friend" view needs each phone's discovery token. Store it at `niTokens/$gid/$uid` (token as base64, `updatedAt`) when the view opens, since tokens are per session. It needs UWB-equipped iPhones on both ends.
 
 Both peer frameworks are built around the app being in the foreground, so relay mostly helps while phones are awake and pointing is a foreground-only view. Prototype on two phones in a crowd before committing to phase 4.
@@ -380,5 +380,5 @@ protocol LocationStore {
 - [ ] History: none (current plan), or a short trail of recent fixes per person?
 - [ ] Cleanup: a scheduled Cloud Function deletes crew data after `expiresAt`; how long after the festival ends?
 - [ ] Find My: the project description says the map pairs with Find My, but that data is closed to third-party apps, so that line needs rewording.
-- [ ] Relay trust: accept any member's relayed fixes, or sign packets so they cannot be faked?
-- [ ] Prototype Multipeer and Nearby Interaction on two phones early; their foreground limits decide how much of phase 4 is possible.
+- [x] Relay trust: accept any member's relayed fixes (decided 2026-10-14; mesh positions are authenticated by the crew channel key, any insider can forge, documented in the mesh spec section 12).
+- [x] Multipeer dropped for the LoRa mesh (2026-10-14; the node broadcasts without the phone, so background limits no longer gate relay). Nearby Interaction pointing is built (`finds/`); an over-mesh find request waits on a token-size spike (mesh plan phase 9).
