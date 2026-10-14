@@ -6,7 +6,7 @@ public enum MeshEventKind: Int, Codable, Sendable, CaseIterable {
     case going = 1, maybe = 2, here = 3, checkedIn = 4, cleared = 5, message = 6, sharingPaused = 7, sharingResumed = 8
 
     /// The status event for an intent change; a nil status (the intent was removed) is `.cleared`.
-    public init?(status: IntentStatus?) {
+    public init(status: IntentStatus?) {
         switch status {
         case .going: self = .going
         case .maybe: self = .maybe
@@ -38,10 +38,11 @@ public enum MeshEventKind: Int, Codable, Sendable, CaseIterable {
 public enum MeshRef {
     public static let maxBytes = 96
 
-    /// A pin travels as its bare id: the shortest form, and pin ids never contain ":".
-    /// The same strings the intents tree uses as keys (`Pin.ref`), so a mesh ref needs no mapping.
-    public static func pin(_ id: String) -> String { "pin:\(id)" }
-    public static func poi(_ id: String) -> String { "poi:\(id)" }
+    /// The same strings the intents tree uses as keys (`PlaceRef.string`, `Pin.ref`), so a mesh ref needs no
+    /// mapping. `isValid` is only the spec's byte check; an inbound ref that must become a Firebase key is parsed
+    /// with `PlaceRef.init?` first (it rejects the characters Firebase keys forbid).
+    public static func pin(_ id: String) -> String { PlaceRef.pin(id).string }
+    public static func poi(eventId: String, poiId: String) -> String { PlaceRef.poi(eventId: eventId, poiId: poiId).string }
 
     /// The spec's limits: 1...96 UTF-8 bytes and no C0 control or DEL (C1 controls are allowed).
     public static func isValid(_ ref: String) -> Bool {

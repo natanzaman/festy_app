@@ -15,7 +15,7 @@ final class MeshEventKindTests: XCTestCase {
 
     func testStatusRoundTrip() {
         for status: IntentStatus in [.going, .maybe, .here, .checkedIn] {
-            XCTAssertEqual(MeshEventKind(status: status)?.status, status)
+            XCTAssertEqual(MeshEventKind(status: status).status, status)
         }
         XCTAssertEqual(MeshEventKind(status: nil), .cleared)
         XCTAssertEqual(MeshEventKind(status: .cleared), .cleared)
@@ -39,7 +39,8 @@ final class MeshEventKindTests: XCTestCase {
 final class MeshRefTests: XCTestCase {
     func testGrammar() {
         XCTAssertEqual(MeshRef.pin("abc"), "pin:abc")
-        XCTAssertEqual(MeshRef.poi("fest:stage"), "poi:fest:stage")
+        XCTAssertEqual(MeshRef.poi(eventId: "fest", poiId: "stage"), "poi:fest:stage")
+        XCTAssertEqual(PlaceRef(MeshRef.pin("abc")), .pin("abc"), "mesh refs parse back as place refs")
     }
 
     func testValidityBounds() {
@@ -223,6 +224,10 @@ final class StatusChangeTests: XCTestCase {
         XCTAssertNil(change.meshEvent(chat: .off, meshReady: true))
         let badRef = StatusChange(ref: String(repeating: "x", count: 97), status: change.status, etaAt: change.etaAt, at: change.at)
         XCTAssertNil(badRef.meshEvent(chat: .quick, meshReady: true), "an invalid ref yields no mesh event")
+        let hugeEta = StatusChange(ref: "pin:a", status: .going, etaAt: .max, at: at)
+        XCTAssertEqual(hugeEta.meshEvent(chat: .quick, meshReady: true)?.etaMin, 1440, "an extreme eta clamps instead of overflowing")
+        XCTAssertTrue(MessageSend(code: 1, ref: nil, at: at).isSendable)
+        XCTAssertFalse(MessageSend(code: 1, ref: "bad\u{01}", at: at).isSendable)
         XCTAssertNil(change.meshEvent(chat: .quick, meshReady: false))
         XCTAssertEqual(change.meshEvent(chat: .quick, meshReady: true), MeshEventPlan(kind: .going, ref: "pin:a", etaMin: nil))
         XCTAssertEqual(change.meshEvent(chat: .full, meshReady: true), MeshEventPlan(kind: .going, ref: "pin:a", etaMin: nil))

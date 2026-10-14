@@ -20,7 +20,7 @@ public enum IntentMerge {
         }
 
         static func rank(_ status: IntentStatus) -> Int {
-            MeshEventKind(status: status).flatMap { MeshEventKind.rank[$0] } ?? 0
+            MeshEventKind.rank[MeshEventKind(status: status)] ?? 0
         }
     }
 

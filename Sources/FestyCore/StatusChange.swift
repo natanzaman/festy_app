@@ -28,12 +28,14 @@ public struct StatusChange: Codable, Equatable, Sendable {
 
     /// Nil when the crew carries no event traffic or the mesh is not ready; `full` behaves like `quick` for now.
     public func meshEvent(chat: ChatLevel, meshReady: Bool) -> MeshEventPlan? {
-        guard chat != .off, meshReady, MeshRef.isValid(ref), let kind = MeshEventKind(status: status) else { return nil }
+        guard chat != .off, meshReady, MeshRef.isValid(ref) else { return nil }
+        let kind = MeshEventKind(status: status)
         var etaMin: Int?
         if kind == .going, let etaAt, etaAt > at {
-            // Rounded up so the arrival is never announced earlier than planned.
-            let minutes = (etaAt - at + 59_999) / 60_000
-            etaMin = Int(min(minutes, Int64(Self.maxEtaMin)))
+            // Rounded up so the arrival is never announced earlier than planned; clamp before adding so an
+            // extreme etaAt cannot overflow.
+            let delta = etaAt - at
+            etaMin = delta >= Int64(Self.maxEtaMin) * 60_000 ? Self.maxEtaMin : Int((delta + 59_999) / 60_000)
         }
         return MeshEventPlan(kind: kind, ref: ref, etaMin: etaMin)
     }
@@ -62,6 +64,9 @@ public struct MessageSend: Codable, Equatable, Sendable {
         guard let lastSentMs else { return true }
         return nowMs - lastSentMs >= minIntervalMs
     }
+
+    /// False when the optional ref would fail the spec's byte check (the seal would refuse it after the feed write).
+    public var isSendable: Bool { ref.map(MeshRef.isValid) ?? true }
 
     /// My own feed row; the store sets `ts` on write.
     public func feedEntry(uid: String) -> FeedEntry {
