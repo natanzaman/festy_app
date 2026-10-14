@@ -1,0 +1,153 @@
+#if DEBUG
+import Foundation
+import MeshKit
+import FestyCore
+
+/// `-mockMesh`: one `SimulatedNode` behind a `MockTransport` stands in for the phone's LoRa node, and the three mock
+/// friends (Ava, Milo, Zoe) walk around 37.7694,-122.4862 as nodes 0x1001-0x1003, so the map shows them from the mesh
+/// with no Bluetooth and no backend. `-mockMeshUnpaired` starts with a factory node to pair and set up instead.
+/// Everything here is fake (a fixed demo key, a fixed PIN) and lives under `Mesh-Mock/` and an in-memory secret store.
+final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
+    static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("-mockMesh") }
+    static var startsUnpaired: Bool { ProcessInfo.processInfo.arguments.contains("-mockMeshUnpaired") }
+    /// With `-mockMeshUnpaired`: scan, pair, save a PIN, check and apply by itself, pausing between steps so a
+    /// headless run can screenshot each state of the sheet (the simulator has no tap tool).
+    static var autoPairs: Bool { ProcessInfo.processInfo.arguments.contains("-mockMeshAutoPair") }
+
+    static let nodeID = "5A000000-0000-4000-8000-00000000000A"
+    static let nodeName = "Festy node (simulated)"
+    static let demoPin = 246_810
+    /// Deterministic, so the key seeded as the crew's `meshKey` and the one on the node agree across launches.
+    static let demoKey = try! CrewKey(bytes: Data(repeating: 7, count: CrewKey.byteCount))
+    static let demoInvite = CrewInvite(crewKey: demoKey, crewName: "Demo crew")
+    static let center = (lat: 37.7694, lng: -122.4862)
+
+    /// uid → node, matching `MockLocationStore.defaultFriends` so the cloud and the mesh name the same people.
+    static let friends: [(uid: String, node: SimulatedNode.Friend)] = [
+        ("friend-ava", .init(nodeNum: 0x1001, longName: "Ava", shortName: "AVA")),
+        ("friend-milo", .init(nodeNum: 0x1002, longName: "Milo", shortName: "MIL")),
+        ("friend-zoe", .init(nodeNum: 0x1003, longName: "Zoe", shortName: "ZOE")),
+    ]
+
+    let node: SimulatedNode
+    private let link: SimulatedLink
+    private var walk: Task<Void, Never>?
+
+    init(configured: Bool, clock: MeshClock) {
+        node = SimulatedNode(scenario: configured ? .configured(Self.demoKey, blePin: Self.demoPin) : .factory, clock: clock)
+        node.setFriends(Self.friends.map(\.node))
+        link = SimulatedLink(node: node)
+    }
+
+    /// Everything `MeshRuntime` needs for a mock run: a wiped `Mesh-Mock/` folder, in-memory secrets, and, unless
+    /// `-mockMeshUnpaired`, the node already paired (state file, PIN and invite in place) so the map is the first screen.
+    static func makeServices(storage: MeshStorage) async -> (MeshRuntime.Services, MockMeshWorld) {
+        let clock = SystemClock()
+        let unpaired = startsUnpaired
+        let world = MockMeshWorld(configured: !unpaired, clock: clock)
+        let secrets = AppSecrets(store: InMemorySecretStore())
+        if !unpaired {
+            try? await secrets.saveInvite(demoInvite)
+            try? await secrets.savePIN(demoPin, forNode: SimulatedNode.ownNodeNum)
+            let state = AppState(crewName: demoInvite.crewName, crewKeyId: demoKey.keyId, pairedPeripheralId: nodeID,
+                                 pairedNodeName: nodeName, pairedNodeNum: SimulatedNode.ownNodeNum, simulated: true)
+            try? await FileAppStateStore(url: storage.appStateURL, clock: clock).save(state)
+        }
+        return (MeshRuntime.Services(storage: storage, secrets: secrets, discovery: world, clock: clock, isSimulated: true), world)
+    }
+
+    /// What the cloud would hold for this crew: the friends' node numbers and the crew key.
+    static func seed(store: MockLocationStore, groupId: String) {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        store.seedMeshNodes(groupId: groupId, Dictionary(uniqueKeysWithValues: friends.map { ($0.uid, MeshNodeEntry(nodeNum: $0.node.nodeNum, updatedAt: now)) }))
+        if let encoded = try? demoInvite.encoded() {
+            Task { try? await store.setMeshKey(encoded, groupId: groupId) }
+            // The invite in the (in-memory) secret store belongs to this crew.
+            UserDefaults.standard.set(groupId, forKey: "meshKey.groupId")
+        }
+    }
+
+    /// The friends stroll in slow circles (a few metres every tick) and the own node reports its fix; packets sent
+    /// while the link is down are dropped, as a node with no client does.
+    func startWalking() {
+        walk?.cancel()
+        let node = node
+        walk = Task {
+            var tick = 0
+            while !Task.isCancelled {
+                for (i, friend) in Self.friends.enumerated() {
+                    let phase = Double(tick) / 12 * .pi + Double(i) * 2
+                    // Same starting spots as the cloud friends, then a circle about 40 m across.
+                    let lat = Self.center.lat + Double(i - 1) * 0.0008 + 0.0004 * sin(phase)
+                    let lng = Self.center.lng + Double(i) * 0.0006 + 0.0005 * cos(phase)
+                    node.moveFriend(friend.node.nodeNum, to: lat, lng)
+                }
+                if tick % 5 == 0 { node.setOwnPosition(lat: Self.center.lat, lng: Self.center.lng, satsInView: 8) }
+                tick += 1
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+            }
+        }
+    }
+
+    func stop() {
+        walk?.cancel()
+        walk = nil
+        node.stop()
+    }
+
+    /// The same calls the sheet's buttons make, in the order a user would make them.
+    @MainActor
+    func autoPair(_ mesh: MeshRuntime) async {
+        func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+        func wait(_ seconds: Double, until condition: () -> Bool) async -> Bool {
+            let deadline = Date().addingTimeInterval(seconds)
+            while Date() < deadline {
+                if condition() { return true }
+                await pause(0.2)
+            }
+            return condition()
+        }
+        mesh.startScan()
+        await pause(4)
+        guard let listing = mesh.scanList.first else { return }
+        await mesh.pair(id: listing.id, name: listing.name)
+        guard await wait(30, until: { mesh.link.isReady && mesh.pairedNodeNum != nil && mesh.hasCrewKey }) else { return }
+        await pause(5)
+        _ = await mesh.savePIN(digits: String(Self.demoPin))
+        await pause(3)
+        await mesh.checkNode()
+        await pause(6)
+        if case .needsApply(let ids) = mesh.setup, !ids.isEmpty { await mesh.applyNode(confirmed: ids) }
+    }
+
+    // MARK: NodeDiscovery
+
+    func waitUntilReady() async throws {}
+
+    func scan() -> AsyncThrowingStream<DiscoveredNode, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                var round = 0
+                while !Task.isCancelled {
+                    continuation.yield(DiscoveredNode(id: Self.nodeID, name: Self.nodeName, rssi: -58 + round % 3))
+                    round += 1
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func transport(for id: String, crew: CrewKey?, firstPairing: Bool) -> MeshTransport? {
+        guard id == Self.nodeID else { return nil }
+        // The simulation needs the crew to seal its friends' envelopes; a real node never has it.
+        node.setCrew(crew)
+        return ProbingTransport(link.makeTransport())
+    }
+
+    func crewChanged(id: String, crew: CrewKey?) { node.setCrew(crew) }
+
+    func restoredTransport(matching id: String) async -> MeshTransport? { nil }
+}
+#endif

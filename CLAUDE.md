@@ -9,6 +9,7 @@ Crew-finder iOS app (SwiftUI, iOS 17+): live friend locations, pins, going/maybe
 - `database.rules.json` + `rules/rules.test.mjs`: Firebase rules, tested against the emulator.
 - `LocationStore` is the storage boundary: `MockLocationStore` (core; simulates friends Ava, Milo, Zoe near 37.7694,-122.4862) and `FirebaseLocationStore` (App). `CrewModel` (`@MainActor @Observable`) owns all app state.
 - The festival picture is `App/Map/FestivalOverlay.swift`, fed by `FestivalStore` (`App/Festival/`); bundles live in `Festivals/` and ship as a folder reference.
+- `App/Mesh/`: the LoRa mesh (`docs/mesh-integration-plan.md`), on **MeshKit** (`~/lora_project`, git SPM package pinned by `exactVersion` in `project.yml`; SwiftProtobuf comes with it; app target only, never in `Package.swift`). `MeshRuntime` (+ `Events`/`Positions`/`Actions`) is a slim port of the MeshKit demo's runtime: session, node setup, delivery engine, node positions. `MeshKeyService` keeps the crew key in step with `groups/$gid/meshKey`; `NodeDiscovery` is BLE or the mock; `Platform/` holds the Keychain store and `Application Support/Mesh/`; `Views/` the Mesh sheet; `Debug/MockMeshWorld.swift` the simulated node. `CrewModel+Mesh.swift` builds the runtime when the resolved `MeshConfig` is enabled and merges cloud, relayed and mesh fixes into `locations`. Never print, log or screenshot an invite, key or PIN.
 - The map is `App/CrewMapView.swift` (SwiftUI overlays and sheets) around `App/Map/FestyMapView.swift`, an `MKMapView` driven by a `MapSnapshot` (diffed annotations, overlays, camera via `MapController`). The precise finder (`PreciseFinder.swift`, `HeldArrow`, `ScreenAngle`, `DistanceTrend`) is separate work: don't touch it unless a phase says so.
 
 ## Commands
@@ -22,7 +23,8 @@ Crew-finder iOS app (SwiftUI, iOS 17+): live friend locations, pins, going/maybe
 - Deploy rules: `npx --prefix rules firebase deploy --only database --project festy-7f7d8` (needs `firebase login`; don't deploy without being asked)
 
 ## Run headlessly in the simulator (no Firebase, no sign-in, no taps)
-`-mock` forces `MockLocationStore` even when `GoogleService-Info.plist` exists. `-mockCrew` auto-creates "Demo crew" so the map screen opens directly. `-mockFestival <id>` (DEBUG, with `-mockCrew`) gives that crew a festival, e.g. `-mockFestival coachella-2026`; `-debug.showPastFestivals YES` shows past festivals in the onboarding picker. `-mockCrew` also gives the simulated friends schedules (sets from the active festival's lineup) so the Crew view has people. `-mockNow yyyy-MM-ddTHH:mm` (DEBUG, festival-local time) pins the schedule's "now" (the demo festival is in August 2027), e.g. `-mockNow 2027-08-06T20:15`.
+`-mock` forces `MockLocationStore` even when `GoogleService-Info.plist` exists. `-mockCrew` auto-creates "Demo crew" so the map screen opens directly. `-mockFestival <id>` (DEBUG, with `-mockCrew`) gives that crew a festival, e.g. `-mockFestival coachella-2026`; `-debug.showPastFestivals YES` shows past festivals in the onboarding picker. `-mockCrew` also gives the simulated friends schedules (sets from the active festival's lineup) so the Crew view has people. `-mockNow yyyy-MM-ddTHH:mm` (DEBUG, festival-local time) pins the schedule's "now" (the demo festival is in August 2027), e.g. `-mockNow 2027-08-06T20:15`. `-mockNavigate <uid>` (DEBUG, e.g. `friend-ava`) opens guidance to a friend at once.
+`-mockMesh` (DEBUG, with `-mock -mockCrew`) runs a simulated LoRa node already paired and set up: the friends arrive over the mesh (`via mesh` on the guidance card). `-mockMeshUnpaired` starts at the Mesh sheet with a factory node to pair; add `-mockMeshAutoPair` to have it scan, pair, save a PIN, check and apply by itself (a few seconds between steps, for screenshots). Without `-mockMesh` the mock crew has no mesh and never touches Bluetooth.
 ```
 xcrun simctl boot "iPhone 16" || true
 xcrun simctl install booted build/DerivedData/Build/Products/Debug-iphonesimulator/Festy.app
@@ -37,7 +39,7 @@ Use `xcrun simctl terminate booted com.enzee.festy` before relaunching with new 
 - Short `///` comments that say *why*. Match the surrounding code's density and idiom.
 - FestyCore types are `public`, `Sendable`, and `Codable`/`Equatable` where sensible, with a memberwise `public init` and defaults.
 - Timestamps are `Int64` ms since epoch; coordinates are WGS84 `lat`/`lng` doubles.
-- Swift 5 language mode (`SWIFT_VERSION: "5.0"`). No SPM or CocoaPods dependencies beyond Firebase without asking.
+- Swift 5 language mode (`SWIFT_VERSION: "5.0"`). No SPM or CocoaPods dependencies beyond Firebase and MeshKit (+ SwiftProtobuf) without asking.
 - Pin/intent/plan writes are local-first (fire-and-forget, failures raise `.festyWriteFailed`): awaiting the server froze the UI on a stalled connection.
 - Firebase must start after launch (`FestyApp.makeStore` is lazy), or phone sign-in breaks.
 - A phase is done only when `swift test` passes, the app builds, and its checks pass. If a check can't run (needs a real phone), log it as UNVERIFIED.

@@ -9,6 +9,12 @@ struct CrewMapView: View {
     @State private var showRoster = false
     @State private var showSchedule = false
     @State private var showLayers = false
+    // `-mockMeshUnpaired` opens the Mesh sheet at once, so a headless run lands on the pairing flow.
+    #if DEBUG
+    @State private var showMesh = MockMeshWorld.startsUnpaired
+    #else
+    @State private var showMesh = false
+    #endif
     @State private var fittedFestivalKey: String?
     @State private var headingUp = false          // false: north is up; true: the map turns to the way you face
     @State private var draft: PinDraft?
@@ -41,6 +47,9 @@ struct CrewMapView: View {
                     .presentationBackgroundInteraction(.enabled(upThrough: .height(UserCardView.summaryHeight)))
             }
             .sheet(isPresented: $showRoster) { rosterSheet }
+            .sheet(isPresented: Binding(get: { showMesh && model.mesh != nil }, set: { showMesh = $0 })) {
+                if let mesh = model.mesh { MeshPairingView(model: model, mesh: mesh) }
+            }
     }
 
     /// Closes the schedule, then shows a stage on the map and opens its details.
@@ -127,6 +136,16 @@ struct CrewMapView: View {
                         .background(.regularMaterial, in: Circle()).shadow(radius: 2)
                 }
                 .accessibilityLabel("Festival map")
+            }
+            if let mesh = model.mesh {
+                // The LoRa node: green once the link is up, so the map says at a glance whether the mesh is listening.
+                Button { showMesh = true } label: {
+                    Image(systemName: mesh.link.isReady ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
+                        .font(.title3).padding(14)
+                        .foregroundStyle(mesh.link.isReady ? Color.green : Color.accentColor)
+                        .background(.regularMaterial, in: Circle()).shadow(radius: 2)
+                }
+                .accessibilityLabel(mesh.link.isReady ? "Mesh node connected" : "Mesh node")
             }
             Button {
                 headingUp.toggle()

@@ -28,6 +28,8 @@ final class CrewModel {
         var accuracy: Double? = nil                  // GPS error of the distance: both phones' errors combined
         var friendUid: String? = nil
         var friendIsOpen: Bool = false               // their Festy is open on screen, so precise finding can reach them
+        var theirFixAgeMs: Int64? = nil              // how old their position is (now − fixTs)
+        var theirSource: FixSource = .cloud          // the guidance card says "via mesh" when it is not their own phone
         var arrived: Bool { (distance ?? .infinity) <= Navigation.arrivedMeters }
         /// Whether the arrow is worth trusting at this range.
         var directionReliable: Bool {
@@ -39,7 +41,7 @@ final class CrewModel {
     enum Phase: Equatable { case loading, needsSignIn, needsCrew, inCrew(CrewInfo) }
 
     private(set) var phase: Phase = .loading
-    private(set) var locations: [String: LiveLocation] = [:]
+    var locations: [String: LiveLocation] = [:]        // set by the merge in CrewModel+Mesh
     private(set) var profiles: [String: UserProfile] = [:]
     private(set) var myUid: String = MockLocationStore.meUid
     private(set) var status: String?
@@ -58,6 +60,21 @@ final class CrewModel {
     private(set) var codeSent = false
     private var verificationID: String?
     var sharing: SharingState = .live
+    /// LoRa mesh (App/Mesh/, docs/mesh-integration-plan.md). `locations` is the merge of the three snapshots below;
+    /// the runtime exists only while the crew's resolved `MeshConfig` has `enabled == true`.
+    var mesh: MeshRuntime?
+    var meshKeys: MeshKeyService?
+    var meshConfig: MeshConfig = .fallback
+    @ObservationIgnored var meshRoster = MeshRoster()
+    @ObservationIgnored var meshStorage: MeshStorage?
+    @ObservationIgnored var meshCrewConfig: MeshConfig?
+    @ObservationIgnored var meshGlobalConfig: MeshConfig?
+    @ObservationIgnored var meshTasks: [Task<Void, Never>] = []
+    @ObservationIgnored var cloudLocations: [String: LiveLocation] = [:]
+    @ObservationIgnored var relayedFixes: [String: RelayedFix] = [:]
+    #if DEBUG
+    @ObservationIgnored var mockMeshWorld: MockMeshWorld?
+    #endif
 
     /// Shown on my marker for friends; remembered across launches.
     var displayName: String = UserDefaults.standard.string(forKey: "displayName") ?? "" {
@@ -66,7 +83,7 @@ final class CrewModel {
 
     /// Built on first use, after launch: Firebase Auth must be created once UIKit has installed the app delegate,
     /// or phone sign-in can't attach to it.
-    @ObservationIgnored private lazy var store: LocationStore = makeStore()
+    @ObservationIgnored lazy var store: LocationStore = makeStore()
     @ObservationIgnored private let makeStore: () -> LocationStore
     private let locationManager = LocationManager()
     private var started = false
@@ -88,7 +105,7 @@ final class CrewModel {
         }
     }
 
-    private var groupId: String? {
+    var groupId: String? {
         if case .inCrew(let crew) = phase { crew.groupId } else { nil }
     }
 
@@ -250,12 +267,13 @@ final class CrewModel {
         planTasks.forEach { $0.cancel() }; planTasks = []
         profileTasks.values.forEach { $0.cancel() }
         profileTasks = [:]
+        stopMesh()
         locations = [:]; pins = [:]; intents = [:]; groupPlan = [:]; memberPlans = [:]; navTarget = nil
         festivals.deactivate()
     }
 
     private func enter(_ crew: CrewInfo) {
-        if let mock = store as? MockLocationStore { mock.startSimulation(groupId: crew.groupId) }
+        if let mock = store as? MockLocationStore { startMockSimulation(mock, groupId: crew.groupId) }
         phase = .inCrew(crew)
         Task { await festivals.activate(eventId: festivalId(for: crew)) }
         Task { await saveMyProfile() }
@@ -264,11 +282,11 @@ final class CrewModel {
         crewTask?.cancel()
         crewTask = Task { [store] in
             for await snapshot in store.crewLocations(groupId: crew.groupId) {
-                self.locations = snapshot
-                self.updateRate()
-                watchProfiles(snapshot.keys)
+                self.cloudLocations = snapshot
+                self.remergeLocations()
             }
         }
+        startMesh(crew)
         pinsTask?.cancel()
         pinsTask = Task { [store] in
             for await snapshot in store.pins(groupId: crew.groupId) {
@@ -287,6 +305,19 @@ final class CrewModel {
             Task { [store] in for await snapshot in store.memberPlans(groupId: crew.groupId) { self.memberPlans = snapshot } },
         ]
         republishLastFix()
+        #if DEBUG
+        if let uid = Self.mockNavigateArgument { navigate(to: .friend(uid)) }
+        #endif
+    }
+
+    /// `-mockNavigate <uid>` (DEBUG only, e.g. `friend-ava`) starts guidance to a friend at once, so the guidance card can be
+    /// screenshotted headlessly (the simulator has no tap tool).
+    private static var mockNavigateArgument: String? {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-mockNavigate"), args.indices.contains(i + 1) { return args[i + 1] }
+        #endif
+        return nil
     }
 
     // MARK: Festival choice
@@ -328,7 +359,7 @@ final class CrewModel {
     }
 
     /// Keeps each crew member's profile live, so renames show up without relaunching.
-    private func watchProfiles(_ uids: Dictionary<String, LiveLocation>.Keys) {
+    func watchProfiles(_ uids: Dictionary<String, LiveLocation>.Keys) {
         for uid in uids where profileTasks[uid] == nil && uid != myUid {
             profileTasks[uid] = Task { [store] in
                 for await profile in store.profiles(uid: uid) { self.profiles[uid] = profile }
@@ -364,7 +395,7 @@ final class CrewModel {
     /// While someone is navigating to me, or I to someone, updates every second or two beat saving battery.
     private var highRate: Bool { navTarget != nil || locations.values.contains { $0.navTo == myUid } }
 
-    private func updateRate() { locationManager.setHighRate(highRate) }
+    func updateRate() { locationManager.setHighRate(highRate) }
 
     private var navTargetUid: String? {
         if case .friend(let uid) = navTarget { uid } else { nil }
@@ -395,22 +426,24 @@ final class CrewModel {
             name = place.title
             coordinate = place.coordinate
         }
-        var friendUid: String?, friendOpen = false, theirAccuracy: Double?
+        var friendUid: String?, friendOpen = false, theirAccuracy: Double?, theirAge: Int64?, theirSource = FixSource.cloud
         if case .friend(let uid) = target {
             friendUid = uid
             let entry = locations[uid]
             friendOpen = (entry?.online ?? false) && (entry?.foreground ?? false)
             theirAccuracy = entry?.acc
+            theirAge = entry?.fixTs.map { Self.nowMs() - $0 }
+            theirSource = entry?.source ?? .cloud
         }
         guard let me = myLocation?.coordinate, let coordinate else {
             return NavState(name: name, coordinate: coordinate, distance: nil, bearing: nil,
-                            friendUid: friendUid, friendIsOpen: friendOpen)
+                            friendUid: friendUid, friendIsOpen: friendOpen, theirFixAgeMs: theirAge, theirSource: theirSource)
         }
         let mine = myLocation.map { $0.horizontalAccuracy >= 0 ? $0.horizontalAccuracy : nil } ?? nil
         return NavState(name: name, coordinate: coordinate, distance: Navigation.distance(from: me, to: coordinate),
                         bearing: Navigation.bearing(from: me, to: coordinate),
                         accuracy: Navigation.combinedAccuracy(mine: mine, theirs: theirAccuracy),
-                        friendUid: friendUid, friendIsOpen: friendOpen)
+                        friendUid: friendUid, friendIsOpen: friendOpen, theirFixAgeMs: theirAge, theirSource: theirSource)
     }
 
     // MARK: Schedule

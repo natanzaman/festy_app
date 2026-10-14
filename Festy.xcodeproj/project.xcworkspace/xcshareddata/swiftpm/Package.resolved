@@ -1,5 +1,5 @@
 {
-  "originHash" : "089af70e7d69836e204d9821c8d6112e879279a4957fa4d29dbe8430e365af61",
+  "originHash" : "7df6592feb70e1143e9acf9dd25b78bc798ca7b5d10a1b0cbbcaad54e9a29dd6",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -98,6 +98,15 @@
       "state" : {
         "revision" : "a0bc79961d7be727d258d33d5a6b2f1023270ba1",
         "version" : "1.22.5"
+      }
+    },
+    {
+      "identity" : "lora_project",
+      "kind" : "remoteSourceControl",
+      "location" : "git@github.com:natanzaman/lora_project.git",
+      "state" : {
+        "revision" : "874746f6e614ec512db1170104baa3c8aef9bd48",
+        "version" : "0.1.0"
       }
     },
     {

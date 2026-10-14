@@ -42,6 +42,7 @@ struct NavigationCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(nav.name).font(.headline).lineLimit(1)
                     Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    if let via { Text(via).font(.caption2).foregroundStyle(.secondary) }
                     if let hint { Text(hint).font(.caption2).foregroundStyle(.secondary) }
                 }
                 Spacer()
@@ -79,6 +80,12 @@ struct NavigationCard: View {
         var text = MKDistanceFormatter().string(fromDistance: distance) + " · " + Navigation.compassPoint(bearing)
         if let accuracy = nav.accuracy, accuracy >= 5 { text += " · ±" + MKDistanceFormatter().string(fromDistance: accuracy.rounded()) }
         return text
+    }
+
+    /// Their position came over LoRa (this phone's node, or a friend's phone relaying), not from their own phone.
+    private var via: String? {
+        guard nav.theirSource != .cloud, let age = nav.theirFixAgeMs else { return nil }
+        return "via " + (nav.theirSource == .mesh ? "mesh" : "relay") + " · " + MeshAge.text(ms: age)
     }
 
     private var hint: String? {

@@ -27,6 +27,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Festy talks to your LoRa node over Bluetooth so your crew can see each other with no cell service.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Festy uses the camera, only while you are finding a friend, to work out which way they are. Nothing is recorded or saved.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
@@ -39,6 +41,7 @@
 	<array>
 		<string>location</string>
 		<string>remote-notification</string>
+		<string>bluetooth-central</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
