@@ -42,7 +42,7 @@ MeshKit (lora_project, tagged): EventBody + engine.send(event:), engine.announce
 
 Close range is unchanged: the GPS arrow (`App/NavViews.swift`) works from merged positions plus phone heading; the UWB precise finder (`App/PreciseFinder.swift`, untouched) stays gated on cloud presence (`online && foreground`) in this plan. A read-only spike measures `NIDiscoveryToken` size to decide a later over-mesh find request.
 
-## Phase order (one phase per chat; festy phases commit only when asked; lora phases follow lora's CLAUDE.md process)
+## Phase order (one phase per chat; festy phases commit at phase end and push only when Natan says so; lora phases follow lora's CLAUDE.md process)
 
 | # | Repo | Goal | Needs | Ends with |
 |---|---|---|---|---|
@@ -210,9 +210,12 @@ func setIntent(groupId:ref:status:etaAt:at:) async throws   // 4-arg form forwar
 | 8 | `swift test`; rules; build | `-mockMesh` scripted events; status tap → Firebase write + mesh event | two-phone events on air; relay from a phone with signal; auto-here latency at 120 s node interval |
 | 9 | `swift test`; rules; build | owner settings screen; QR flow in the mock | offline QR join outdoors; NI token size |
 
-Headless recipe (festy CLAUDE.md): `xcrun simctl boot "iPhone 16"`, install `build/DerivedData/.../Festy.app`, grant location, `launch booted com.enzee.festy -mock -mockCrew [-mockMesh]`, `io booted screenshot`.
+Headless recipe (festy docs/simulator.md): `xcrun simctl boot "iPhone 16"`, install `build/DerivedData/.../Festy.app`, grant location, `launch booted com.enzee.festy -mock -mockCrew [-mockMesh]`, `io booted screenshot`.
 
 ## Process notes for the executing chats
 - One phase per chat; start each chat from the previous handoff and this file. lora chats: orchestrator on Sonnet 5.5 high, `meshkit-*` agents per lora `CLAUDE.md`; festy chats: implementer / code-reviewer / verifier per the global rules; Explore and waiters on Haiku.
 - Commit only own files with explicit `git add <paths>`. Tag pushes for lora phases 1 and 6 were pre-approved in this planning chat ("auto accept everything"); say in the handoff exactly what was pushed.
 - Never print or screenshot an invite, PIN or key. Never confirm the SOS sheet. Tests never touch real Bluetooth.
+
+## Code map (moved from CLAUDE.md, 2026-10-15)
+`MeshRuntime` (+ `Events`/`Positions`/`Actions`) is a slim port of the MeshKit demo's runtime: session, node setup, delivery engine, node positions. `MeshKeyService` keeps the crew key in step with `groups/$gid/meshKey`; `NodeDiscovery` is BLE or the mock; `Platform/` holds the Keychain store and `Application Support/Mesh/`; `Views/` the Mesh sheet (`MeshPairingView`), with `MeshSettingsView` (owner edits `meshConfig`, others read-only), `MeshKeyQRView` (show / scan the crew key QR, the offline join) and `MeshKeyConflictView`; `Debug/MockMeshWorld.swift` the simulated node, `Debug/NITokenSpike.swift` the NI token-size spike. Hardware acceptance checks live in `docs/mesh-acceptance.md`. `CrewModel+Mesh.swift` builds the runtime when the resolved `MeshConfig` is enabled and merges cloud, relayed and mesh fixes into `locations`.

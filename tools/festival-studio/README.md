@@ -3,8 +3,8 @@
 Turns a published festival map into a validated bundle (`Festivals/<id>/festival.json`, one map image, `icons/`).
 The format is section 4 of `plan.md`; the runbook is section 6.
 
-**Status (2026-10-05):** all of Phase 8 is done (8a maths and validator, 8b placement UI, 8c Kinds, POIs, detection, export and Open bundle folder). Open items are the UNVERIFIED ones in the `plan.md` Progress log.
-The full spec is Phase 8 in `plan.md`; the **"Phase 8 status and handoff"** subsection there is the place to resume from (decisions, per-step scope, environment checks, how to move machines).
+**Status (2026-10-05):** all of Phase 8 is done (8a maths and validator, 8b placement UI, 8c Kinds, POIs, detection, export and Open bundle folder). Open items are the UNVERIFIED ones in the Progress log (archived in `docs/plan-archive.md`).
+The full spec is Phase 8 in `docs/plan-archive.md`; the **"Phase 8 status and handoff"** subsection in `plan.md` is the place to resume from (decisions, per-step scope, environment checks, how to move machines).
 
 ## Run
 

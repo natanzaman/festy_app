@@ -1,0 +1,19 @@
+# Running Festy: simulator flags and real phones
+
+Moved from CLAUDE.md on 2026-10-15.
+
+## Run headlessly in the simulator (no Firebase, no sign-in, no taps)
+`-mock` forces `MockLocationStore` even when `GoogleService-Info.plist` exists. `-mockCrew` auto-creates "Demo crew" so the map screen opens directly. `-mockFestival <id>` (DEBUG, with `-mockCrew`) gives that crew a festival, e.g. `-mockFestival coachella-2026`; `-debug.showPastFestivals YES` shows past festivals in the onboarding picker. `-mockCrew` also gives the simulated friends schedules (sets from the active festival's lineup) so the Crew view has people. `-mockNow yyyy-MM-ddTHH:mm` (DEBUG, festival-local time) pins the schedule's "now" (the demo festival is in August 2027), e.g. `-mockNow 2027-08-06T20:15`. `-mockNavigate <uid>` (DEBUG, e.g. `friend-ava`) opens guidance to a friend at once.
+`-mockMesh` (DEBUG, with `-mock -mockCrew`) runs a simulated LoRa node already paired and set up: the friends arrive over the mesh (`via mesh` on the guidance card). `-mockMeshUnpaired` starts at the Mesh sheet with a factory node to pair; add `-mockMeshAutoPair` to have it scan, pair, save a PIN, check and apply by itself (a few seconds between steps, for screenshots). `-mockMesh` also adds Kai (phone only) and Noah (node 0x1004, not in the cloud roster, phone offline): Noah announces over the mesh a few seconds in and his fixes are the ones this phone relays to `relayed/`. `-meshNodePrimary` (DEBUG) turns on the `mesh.nodeIsPrimaryLocation` flag for the run: with a ready node on the crew channel my own dot and `live/` come from the node's GPS (status row says `Location: node`); default off, phone GPS as before. `-mockMesh` also scripts friend events over the node (Zoe going to the seeded meetup pin at tick 3 and here at tick 6, Milo's premade message at tick 4, Noah pausing sharing at tick 5; ticks are 3 s), so by ~24 s the map shows the feed badge, the pin Zoe's status and Noah as paused. `-mockOpenFeed` / `-mockOpenQuickMessage` (DEBUG) open the crew feed or the quick-message sheet at launch. A `-mockMesh` run is a member's for the mesh (settings read-only, no minting); `-mockMeshOwner` makes me the owner. `-mockOpenMeshSettings`, `-mockOpenMeshQR` (scan page; `-mockOpenMeshQR show` the show page, code hidden) and `-mockMeshConflict` (the cloud holds a second fake key) open the Mesh sheet at launch on that page, from the usual paired node. `-mockMeshOff` seeds the crew's `meshConfig` with the mesh off: with `-mockMeshOwner` the map keeps a slashed Mesh button that opens the settings only (the owner's way back on); members get no button. `-mockMeshScan demo|other` hands the scan page the mock's own or the second fake invite; any other value is ignored (never put a real invite on a command line). `-niTokenSpike` (DEBUG) logs the archived NI discovery token's byte count to the diagnostics log. Without `-mockMesh` the mock crew has no mesh and never touches Bluetooth.
+```
+xcrun simctl boot "iPhone 16" || true
+xcrun simctl install booted build/DerivedData/Build/Products/Debug-iphonesimulator/Festy.app
+xcrun simctl privacy booted grant location com.enzee.festy
+xcrun simctl location booted set 37.7694,-122.4862
+xcrun simctl launch booted com.enzee.festy -mock -mockCrew
+sleep 6 && xcrun simctl io booted screenshot build/festy.png   # then view the PNG
+```
+Use `xcrun simctl terminate booted com.enzee.festy` before relaunching with new flags. The simulator can't measure ultra-wideband or the compass.
+
+## Real phones
+Signing team `PYGXCAN4B3`, bundle id `com.enzee.festy`. Diagnostics live in `Documents/festy-diagnostics.log` on each phone: `xcrun devicectl device copy from --device <id> --domain-type appDataContainer --domain-identifier com.enzee.festy --source Documents/festy-diagnostics.log --destination <path>`. Phone sign-in uses console test numbers (no billing plan).
