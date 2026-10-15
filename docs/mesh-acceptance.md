@@ -2,7 +2,7 @@
 
 # Mesh acceptance checks
 
-Hardware: two (C: three) iPhones with festy from the same build, two T1000-E (or other Meshtastic) nodes, one crew in the real Firebase project with `database.rules.json` deployed (`firebase deploy --only database`; not done yet). Diagnostics on each phone: `Documents/festy-diagnostics.log` (see `CLAUDE.md`). Never photograph or copy a QR, invite, PIN or key into these notes.
+Hardware: two (C: three) iPhones with festy from the same build, two T1000-E (or other Meshtastic) nodes, one crew in the real Firebase project with `database.rules.json` deployed (`firebase deploy --only database`; deployed 2026-10-14 from `59190e2`). Diagnostics on each phone: `Documents/festy-diagnostics.log` (see `CLAUDE.md`). Never photograph or copy a QR, invite, PIN or key into these notes.
 
 ## A: positions over LoRa + the cloud roster
 
