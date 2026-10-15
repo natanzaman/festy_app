@@ -49,6 +49,7 @@
 		98C7BC3DC727EE9BBC392330 /* MockMeshWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = C975E114CC76A39C7DBABF4F /* MockMeshWorld.swift */; };
 		9A2A3B358BB9F96AB4BD470E /* KeychainSecretStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A531A09C192BD1A7AE9F6ED3 /* KeychainSecretStore.swift */; };
 		9F4E89B3C825A770B11AE99F /* LineupGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04B79DFED3561D8E86FA3368 /* LineupGridView.swift */; };
+		A21FA10EAE8BAD279F5B0CEF /* MeshWording.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77DA665185AB4A0E7CB801DD /* MeshWording.swift */; };
 		A38233F78A91F9D6D6A57C23 /* CrewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A197332951A310EBDEB7EFB3 /* CrewModel.swift */; };
 		A3D4AC3FDC3F738B9B4AC9D9 /* NodeDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAD6FBB8D6146C2E61762D8E /* NodeDiscovery.swift */; };
 		A9083DB38C82F396334340D2 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 6B555AB4F6AB79FA5E4D982F /* FirebaseAuth */; };
@@ -96,6 +97,7 @@
 		69652745FA0F23030EA08DDA /* MeshEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshEvents.swift; sourceTree = "<group>"; };
 		6C39A947F3B7686A25B62780 /* Markers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Markers.swift; sourceTree = "<group>"; };
 		75E24EF6F13F8B7051C8DACF /* PreciseFinder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreciseFinder.swift; sourceTree = "<group>"; };
+		77DA665185AB4A0E7CB801DD /* MeshWording.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshWording.swift; sourceTree = "<group>"; };
 		7EE638CA6EACDC7E1ECAB83E /* PinViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinViews.swift; sourceTree = "<group>"; };
 		840C56C622A75A1A5A3900C1 /* CrewFeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewFeedView.swift; sourceTree = "<group>"; };
 		8414D81C083B986A0B64B012 /* DiagnosticsLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsLog.swift; sourceTree = "<group>"; };
@@ -288,6 +290,7 @@
 				AFAB217879E91B239F62A818 /* MeshRuntime+Events.swift */,
 				B83A22C0A7B881517AE15930 /* MeshRuntime+Positions.swift */,
 				E4572051359644C67327FD7B /* MeshTypes.swift */,
+				77DA665185AB4A0E7CB801DD /* MeshWording.swift */,
 				E0915F698F13B4D3526EB1FC /* MyLocationDirector.swift */,
 				CAD6FBB8D6146C2E61762D8E /* NodeDiscovery.swift */,
 				0C56FF2ACC2DCAF8DD170C65 /* Debug */,
@@ -418,6 +421,7 @@
 				5B31A1E09E3582D2969B07EE /* MeshStatusRow.swift in Sources */,
 				B88C05A2918E84FCD2D911E2 /* MeshStorage.swift in Sources */,
 				9117A8385E6C7C539524745C /* MeshTypes.swift in Sources */,
+				A21FA10EAE8BAD279F5B0CEF /* MeshWording.swift in Sources */,
 				98C7BC3DC727EE9BBC392330 /* MockMeshWorld.swift in Sources */,
 				D2253169BCF6E251ACD174BF /* MyLocationDirector.swift in Sources */,
 				3B138ACA901E0EDFA8C8B801 /* NITokenSpike.swift in Sources */,

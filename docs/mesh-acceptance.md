@@ -12,6 +12,7 @@ Hardware: two (C: three) iPhones with festy from the same build, two T1000-E (or
 | A2 | Phone 2 joins the crew with the join code, opens Mesh, pairs and sets up node 2. | Phone 2 adopts the cloud key (no conflict section); `meshNodes/$gid/<uid>` written for both. | UNVERIFIED |
 | A3 | Phone 2 goes out of mobile data (flight mode + Bluetooth on) and walks 300 m+. | Phone 1 shows phone 2's dot "via mesh" from node 2's GPS, attributed through the cloud roster. | UNVERIFIED |
 | A4 | Lock phone 1 for 5 min, then open it. | Mesh fixes kept arriving in the background (feed of positions not stalled at the lock time). | UNVERIFIED |
+| A5 | Phone 1 in flight mode (Bluetooth on), node 1 on; force-quit festy, wait for iOS to relaunch it in the background (or reboot the phone and do not open festy). | Known gap: Bluetooth state restoration first needs the crew from Firebase (`store.myCrew(uid:)`), so with no network the restored link is not adopted until festy is opened with signal. Record what actually happens. | UNVERIFIED |
 
 ## B: relay, offline roster, node as my location
 

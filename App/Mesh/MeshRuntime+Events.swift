@@ -75,12 +75,12 @@ extension MeshRuntime {
 
     /// Why the last connect did not work, in words (a node used over USB refuses pairing).
     func failureExplanation(_ ctx: MeshContext) -> Explanation {
-        if let error = ctx.probe?.lastConnectError { return FailureExplainer.explain(error) }
+        if let error = ctx.probe?.lastConnectError { return MeshWording.explain(error) }
         if ctx.lastLog?.hasPrefix("handshake timed out") == true {
-            return Explanation(title: "The node did not answer", detail: "The node connected but did not send its settings in time.",
-                               advice: ["Check the node is switched on and in range", FailureExplainer.pairingAdvice])
+            return MeshWording.festy(Explanation(title: "The node did not answer", detail: "The node connected but did not send its settings in time.",
+                                                 advice: ["Check the node is switched on and in range", FailureExplainer.pairingAdvice]))
         }
-        return FailureExplainer.explain(TransportError.connectFailed(""))
+        return MeshWording.explain(TransportError.connectFailed(""))
     }
 
     // MARK: Executor
@@ -107,7 +107,7 @@ extension MeshRuntime {
             // time on a connection the banner also offers Reconnect; if it shows again after that, the node is blamed.
             if await ctx.session.crewMatchHolds() == true { return }
             nodeNeedsSetup = true
-            let base = FailureExplainer.explain(NodeConfigError.notConfiguredForCrew)
+            let base = MeshWording.explain(NodeConfigError.notConfiguredForCrew)
             if reconnectOfferedFor != ctx.nodeID {
                 reconnectOfferedFor = ctx.nodeID
                 setBanner(MeshBanner(id: "node.notConfigured", kind: .warning, explanation: Explanation(
@@ -118,7 +118,7 @@ extension MeshRuntime {
                 setBanner(MeshBanner(id: "node.notConfigured", kind: .warning, explanation: base, persistent: true))
             }
         case .failed(let error):
-            setBanner(MeshBanner(id: "guard.failed", kind: .error, explanation: FailureExplainer.explain(error)))
+            setBanner(MeshBanner(id: "guard.failed", kind: .error, explanation: MeshWording.explain(error)))
         }
     }
 

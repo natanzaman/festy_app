@@ -22,12 +22,17 @@ final class RelayPlannerTests: XCTestCase {
         XCTAssertEqual(ava.fixTs, now - minute)
         XCTAssertEqual(ava.relayedBy, "me")
         XCTAssertEqual(ava.src, "node")
-        XCTAssertNil(ava.acc)
+        XCTAssertEqual(ava.acc, MeshAccuracy.estimate(precisionBits: 0))           // the node's GPS error, never nil
         XCTAssertEqual(ava.ts, 0)                                              // the store stamps server time
         XCTAssertEqual(ava.lat, 37.77); XCTAssertEqual(ava.lng, -122.48)
         // A fix with no usable stamp resolves to its arrival time.
         let unstamped = RelayPlanner.plan(uid: "ava", inputs(["ava": fix(age: minute, stamped: false)]))
         XCTAssertEqual(unstamped?.fixTs, now - minute + 500)
+    }
+
+    func testUploadedAccuracyFollowsTheNodesPrecision() {
+        var coarse = fix(age: minute); coarse.precisionBits = 16
+        XCTAssertEqual(RelayPlanner.plan(uid: "ava", inputs(["ava": coarse]))?.acc, MeshAccuracy.estimate(precisionBits: 16))
     }
 
     func testSkipsWhenTheirOwnPhoneIsPublishing() {

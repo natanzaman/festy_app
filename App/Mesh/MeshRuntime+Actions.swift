@@ -18,7 +18,7 @@ extension MeshRuntime {
     func savePIN(digits: String) async -> Explanation? {
         guard let node = pinNode else { return Self.pairFirst }
         guard digits.count == 6, digits.allSatisfy(\.isASCII), let pin = Int(digits) else {
-            return FailureExplainer.explain(NodeConfigError.badPin)
+            return MeshWording.explain(NodeConfigError.badPin)
         }
         return await store(pin: pin, node: node)
     }
@@ -38,7 +38,7 @@ extension MeshRuntime {
             pinSaved = true
             return nil
         } catch {
-            return FailureExplainer.explain(error)
+            return MeshWording.explain(error)
         }
     }
 
@@ -62,7 +62,7 @@ extension MeshRuntime {
             return
         }
         guard let pin = await currentPIN() else {
-            setup = .failed(FailureExplainer.explain(NodeConfigError.missingPin))
+            setup = .failed(MeshWording.explain(NodeConfigError.missingPin))
             return
         }
         setup = .checking
@@ -75,15 +75,15 @@ extension MeshRuntime {
             case .differences(let ids): setup = .needsApply(ids)
             case .restartAndSetUp:
                 // Applying starts with the discard reboot, the only thing that clears an unconfirmed change.
-                setup = .failed(FailureExplainer.explain(report: report) ?? Explanation(
+                setup = .failed(MeshWording.explain(report: report) ?? Explanation(
                     title: "The node did not confirm an earlier change", detail: "An earlier change may be half-saved.",
                     advice: ["Switch the node off and on, then check again"]))
-            case .failed(let explanation): setup = .failed(explanation)
+            case .failed(let explanation): setup = .failed(MeshWording.festy(explanation))
             }
         } catch {
             // The user may have unpaired while this ran: not this node's result.
             guard context === ctx else { return }
-            setup = .failed(FailureExplainer.explain(error))
+            setup = .failed(MeshWording.explain(error))
         }
         await refreshStatus()
     }
@@ -92,7 +92,7 @@ extension MeshRuntime {
     func applyNode(confirmed: [String]) async {
         guard let ctx = context, let invite, case .needsApply(let shown) = setup, shown == confirmed, !shown.isEmpty else { return }
         guard let pin = await currentPIN() else {
-            setup = .failed(FailureExplainer.explain(NodeConfigError.missingPin))
+            setup = .failed(MeshWording.explain(NodeConfigError.missingPin))
             return
         }
         ctx.applyRunning = true
@@ -105,16 +105,16 @@ extension MeshRuntime {
             guard context === ctx else { return }
             if report.isConfigured {
                 setup = .done
-                setupNote = FailureExplainer.explain(report: report)?.detail
+                setupNote = MeshWording.explain(report: report)?.detail
             } else {
-                setup = .failed(FailureExplainer.explain(report: report) ?? Explanation(
+                setup = .failed(MeshWording.explain(report: report) ?? Explanation(
                     title: "The node is not fully set up", detail: "Some settings still differ after saving.",
                     advice: ["Check the node again"]))
             }
         } catch {
             ctx.applyRunning = false
             guard context === ctx else { return }
-            setup = .failed(FailureExplainer.explain(error))
+            setup = .failed(MeshWording.explain(error))
             setupNote = nil
         }
         await refreshStatus()

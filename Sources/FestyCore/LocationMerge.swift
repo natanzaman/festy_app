@@ -15,8 +15,12 @@ public enum LocationMerge {
     ///   - relayed: `relayed/$gid`, keyed by uid.
     ///   - mesh: fixes heard by this phone's node, already attributed through the roster and keyed by uid.
     ///   - myUid: my own entry is passed through from the cloud untouched: I publish it, nobody relays me to me.
+    ///   - members: the crew's uids; relayed and mesh fixes for anyone else are dropped (cloud entries are the rules'
+    ///     business). Nil: not known yet, nothing is dropped.
     public static func merge(cloud: [String: LiveLocation], relayed: [String: RelayedFix], mesh: [String: MeshFix],
-                             myUid: String, nowMs: Int64) -> [String: LiveLocation] {
+                             myUid: String, nowMs: Int64, members: Set<String>? = nil) -> [String: LiveLocation] {
+        let relayed = CrewMembership.keep(relayed, members: members)
+        let mesh = CrewMembership.keep(mesh, members: members)
         var result: [String: LiveLocation] = [:]
         let uids = Set(cloud.keys).union(relayed.keys).union(mesh.keys)
         for uid in uids {
@@ -79,13 +83,17 @@ public enum LocationMerge {
             var c = loc; c.source = .cloud
             return c
         case .mesh(let fix, let t):
-            // No presence travels over the radio: offline/background until their own phone says otherwise.
+            // No presence travels over the radio: offline/background until their own phone says otherwise. A node
+            // reports no accuracy, so the "±" is the estimate (GPS error and position precision), never my phone's alone.
             return withPresence(from: cloud, nowMs: nowMs,
-                                LiveLocation(lat: fix.lat, lng: fix.lng, acc: nil, fixTs: t, ts: fix.receivedAtMs, sharing: .live,
+                                LiveLocation(lat: fix.lat, lng: fix.lng, acc: MeshAccuracy.estimate(precisionBits: fix.precisionBits),
+                                             fixTs: t, ts: fix.receivedAtMs, sharing: .live,
                                              online: false, lastSeen: fix.receivedAtMs, foreground: false, source: .mesh))
         case .relayed(let fix, let t):
+            // The relayer uploads its estimate; an upload from before that carries none and gets the GPS error alone.
             return withPresence(from: cloud, nowMs: nowMs,
-                                LiveLocation(lat: fix.lat, lng: fix.lng, acc: nil, fixTs: t, ts: fix.ts, sharing: .live,
+                                LiveLocation(lat: fix.lat, lng: fix.lng, acc: fix.acc ?? MeshAccuracy.estimate(precisionBits: 0),
+                                             fixTs: t, ts: fix.ts, sharing: .live,
                                              online: false, lastSeen: fix.ts, foreground: false, source: .relayed))
         }
     }

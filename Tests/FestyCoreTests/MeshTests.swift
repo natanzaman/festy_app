@@ -47,6 +47,17 @@ final class MeshModelsCodableTests: XCTestCase {
         try roundTrip(MeshFix(nodeNum: 1, lat: 1, lng: 2, altitudeM: nil, fixTimeMs: 3, gpsTimestampMs: 4, receivedAtMs: 5))
     }
 
+    func testMeshFixKeepsItsPrecisionAndOldDataStillDecodes() throws {
+        var fix = MeshFix(nodeNum: 1, lat: 1, lng: 2, fixTimeMs: 3, receivedAtMs: 5)
+        XCTAssertEqual(fix.precisionBits, 0)
+        fix.precisionBits = 13
+        try roundTrip(fix)
+        // Persisted before precision was recorded: no key at all.
+        let old = #"{"nodeNum":1,"lat":1,"lng":2,"fixTimeMs":3,"receivedAtMs":5}"#
+        let decoded = try JSONDecoder().decode(MeshFix.self, from: Data(old.utf8))
+        XCTAssertEqual(decoded, MeshFix(nodeNum: 1, lat: 1, lng: 2, fixTimeMs: 3, receivedAtMs: 5))
+    }
+
     func testRelayedFixDecodesFromTheDatabaseShape() throws {
         let json = #"{"lat":37.7,"lng":-122.4,"fixTs":100,"src":"node","relayedBy":"friend-ava","ts":200}"#
         let fix = try JSONDecoder().decode(RelayedFix.self, from: Data(json.utf8))
@@ -202,10 +213,10 @@ final class LocationMergeTests: XCTestCase {
     func testMeshAndRelayedResultsCarryNoPresence() {
         let t = now - minute
         let mesh = LocationMerge.merge(cloud: [:], relayed: [:], mesh: ["f": meshFix(at: t)], myUid: me, nowMs: now)["f"]
-        XCTAssertEqual(mesh, LiveLocation(lat: 3, lng: 4, acc: nil, fixTs: t, ts: t + 1_000, sharing: .live, online: false,
+        XCTAssertEqual(mesh, LiveLocation(lat: 3, lng: 4, acc: MeshAccuracy.nodeGpsErrorM, fixTs: t, ts: t + 1_000, sharing: .live, online: false,
                                           lastSeen: t + 1_000, foreground: false, source: .mesh))
         let viaRelay = LocationMerge.merge(cloud: [:], relayed: ["f": relayed(at: t)], mesh: [:], myUid: me, nowMs: now)["f"]
-        XCTAssertEqual(viaRelay, LiveLocation(lat: 5, lng: 6, acc: nil, fixTs: t, ts: t + 2_000, sharing: .live, online: false,
+        XCTAssertEqual(viaRelay, LiveLocation(lat: 5, lng: 6, acc: 9, fixTs: t, ts: t + 2_000, sharing: .live, online: false,
                                              lastSeen: t + 2_000, foreground: false, source: .relayed))
         // A winning cloud entry is returned as is (presence, accuracy, foreground intact).
         let c = cloud(fixTs: t + 5, lastSeen: now)
@@ -283,6 +294,46 @@ final class LocationMergeTests: XCTestCase {
         let out = LocationMerge.merge(cloud: [me: mine], relayed: [me: relayed(at: now)], mesh: [me: meshFix(at: now)], myUid: me, nowMs: now)
         XCTAssertEqual(out[me], mine)
         XCTAssertTrue(LocationMerge.merge(cloud: [:], relayed: [me: relayed(at: now)], mesh: [:], myUid: me, nowMs: now).isEmpty)
+    }
+
+    func testMeshAndRelayedWinnersCarryAnHonestAccuracy() {
+        let t = now - minute
+        var coarse = meshFix(at: t); coarse.precisionBits = 16
+        let mesh = LocationMerge.merge(cloud: [:], relayed: [:], mesh: ["f": coarse], myUid: me, nowMs: now)["f"]
+        XCTAssertEqual(mesh?.acc, MeshAccuracy.estimate(precisionBits: 16))
+        // A relayed fix keeps the accuracy its relayer uploaded; an older upload without one gets the node GPS error.
+        var bare = relayed(at: t); bare.acc = nil
+        XCTAssertEqual(LocationMerge.merge(cloud: [:], relayed: ["f": bare], mesh: [:], myUid: me, nowMs: now)["f"]?.acc,
+                       MeshAccuracy.estimate(precisionBits: 0))
+        XCTAssertEqual(LocationMerge.merge(cloud: [:], relayed: ["f": relayed(at: t)], mesh: [:], myUid: me, nowMs: now)["f"]?.acc, 9)
+    }
+
+    func testDistanceErrorToAMeshFriendIsMoreThanMyOwn() {
+        let friend = LocationMerge.merge(cloud: [:], relayed: [:], mesh: ["f": meshFix(at: now - minute)], myUid: me, nowMs: now)["f"]
+        let combined = try! XCTUnwrap(Navigation.combinedAccuracy(mine: 5, theirs: friend?.acc))
+        XCTAssertGreaterThan(combined, 5)
+        XCTAssertEqual(combined, (25.0 + 100).squareRoot(), accuracy: 0.001)
+    }
+
+    func testMembershipDropsStrangersFromRelayedAndMeshOnly() {
+        let t = now - minute
+        let cloudIn = ["s": cloud(fixTs: t - minute), "f": cloud(fixTs: t - minute)]
+        let relayedIn = ["s": relayed(at: t), "x": relayed(at: t)]
+        let meshIn = ["y": meshFix(at: t), "f": meshFix(at: t)]
+        let out = LocationMerge.merge(cloud: cloudIn, relayed: relayedIn, mesh: meshIn, myUid: me, nowMs: now, members: ["f", me])
+        XCTAssertEqual(out["s"]?.source, .cloud)               // a stranger's newer relay is dropped; their cloud entry stays
+        XCTAssertEqual(out["s"]?.lat, 1)
+        XCTAssertNil(out["x"])
+        XCTAssertNil(out["y"])
+        XCTAssertEqual(out["f"]?.source, .mesh)
+        // Not known yet (nil): nothing is filtered.
+        let all = LocationMerge.merge(cloud: cloudIn, relayed: relayedIn, mesh: meshIn, myUid: me, nowMs: now, members: nil)
+        XCTAssertEqual(all["s"]?.source, .relayed)
+        XCTAssertNotNil(all["x"])
+        XCTAssertNotNil(all["y"])
+        // My own entry passes through even when the set doesn't list me.
+        let mine = cloud(fixTs: t)
+        XCTAssertEqual(LocationMerge.merge(cloud: [me: mine], relayed: [:], mesh: [:], myUid: me, nowMs: now, members: [])[me], mine)
     }
 
     func testQueuedCloudWritesLandingLaterCannotBeatANewerRelay() {
@@ -384,7 +435,8 @@ final class MeshKeyReconcileTests: XCTestCase {
         XCTAssertEqual(MeshKeyReconcile.decide(local: nil, cloud: nil, isOwner: true), .mint)
         XCTAssertEqual(MeshKeyReconcile.decide(local: nil, cloud: nil, isOwner: false), .keepLocal)
         XCTAssertEqual(MeshKeyReconcile.decide(local: nil, cloud: a, isOwner: false), .adoptCloud(a))
-        XCTAssertEqual(MeshKeyReconcile.decide(local: a, cloud: nil, isOwner: true), .keepLocal)
+        XCTAssertEqual(MeshKeyReconcile.decide(local: a, cloud: nil, isOwner: true), .reupload(a))
+        XCTAssertEqual(MeshKeyReconcile.decide(local: a, cloud: nil, isOwner: false), .keepLocal)
         XCTAssertEqual(MeshKeyReconcile.decide(local: a, cloud: a, isOwner: false), .keepLocal)
         XCTAssertEqual(MeshKeyReconcile.decide(local: a, cloud: aRenamed, isOwner: false), .keepLocal)   // same key, renamed crew
         XCTAssertEqual(MeshKeyReconcile.decide(local: a, cloud: b, isOwner: true), .conflict(local: a, cloud: b))
@@ -392,6 +444,7 @@ final class MeshKeyReconcileTests: XCTestCase {
 
     func testEmptyCloudValueCountsAsNone() {
         XCTAssertEqual(MeshKeyReconcile.decide(local: a, cloud: "  ", isOwner: false), .keepLocal)
+        XCTAssertEqual(MeshKeyReconcile.decide(local: a, cloud: "  ", isOwner: true), .reupload(a))
         XCTAssertEqual(MeshKeyReconcile.decide(local: "", cloud: a, isOwner: false), .adoptCloud(a))
     }
 
@@ -433,6 +486,27 @@ final class MockLocationStoreMeshTests: XCTestCase {
         var other = store.relayedFixes(groupId: "h").makeAsyncIterator()
         let o = await other.next()
         XCTAssertEqual(o?.isEmpty, true)
+    }
+
+    func testCrewMembersAreTheCrewAndItsSimulatedFriends() async throws {
+        let store = MockLocationStore(now: { 1_000 })
+        let crew = try await store.createCrew(name: "C", uid: MockLocationStore.meUid, expiresAt: 10_000)
+        var it = store.crewMembers(groupId: crew.groupId).makeAsyncIterator()
+        let first = await it.next()
+        XCTAssertEqual(first, [MockLocationStore.meUid, "friend-ava", "friend-milo", "friend-zoe"])
+        _ = try await store.joinCrew(code: crew.meta.joinCode, uid: "u2")
+        let joined = await it.next()
+        XCTAssertEqual(joined?.contains("u2"), true)
+        try await store.leaveCrew(groupId: crew.groupId, uid: "u2")
+        let left = await it.next()
+        XCTAssertEqual(left?.contains("u2"), false)
+        store.addFriend(uid: "friend-kai", name: "Kai", colorHex: "#34D399")
+        let added = await it.next()
+        XCTAssertEqual(added?.contains("friend-kai"), true)
+        // A crew the store doesn't know has nobody.
+        var other = store.crewMembers(groupId: "nope").makeAsyncIterator()
+        let none = await other.next()
+        XCTAssertEqual(none, [])
     }
 
     func testClearingAnIntentWritesATombstoneWithItsTime() async throws {

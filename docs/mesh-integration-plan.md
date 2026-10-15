@@ -188,6 +188,8 @@ func setIntent(groupId:ref:status:etaAt:at:) async throws   // 4-arg form forwar
 **My location policy:** node iff flag on, node paired, connected with crew match, node fix ≤ 5 min old (or connected < 30 s ago), and not navigating in the foreground; node→phone immediate, phone→node needs a fresh node fix and 60 s since the last switch. Default flag off: phone GPS as today until hardware check B passes.
 
 ## Risks accepted (decided)
+- (Phase 4, as built) The owner mints the crew key as soon as the mesh runtime starts in a crew, not only when the Mesh sheet is opened: a crew whose owner never opens the sheet still gets a key members can adopt.
+- (2026-10-14) `project.yml` fetches MeshKit over SSH (`git@github.com:…`), because HTTPS push failed on the dev machine; this plan's Decision 1 still says HTTPS. Revisit when CI is set up: a CI runner needs a deploy key, or the repo goes public and the URL switches to HTTPS.
 - Background Bluetooth wake/state restoration on iOS is UNVERIFIED → node-primary stays behind the flag.
 - Packaging `unsafeFlags` → Phase 1 spike with fallbacks.
 - Insider forgery of roster/relay attribution → accepted v1, section 12.

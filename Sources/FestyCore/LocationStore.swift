@@ -53,6 +53,9 @@ public protocol LocationStore: Sendable {
     func joinCrew(code: String, uid: String) async throws -> CrewInfo
     /// Leaves the crew and removes my live entry.
     func leaveCrew(groupId: String, uid: String) async throws
+    /// The crew's member uids (`groups/$gid/members`): the current set first, then every change. Relayed and mesh
+    /// positions for anyone else are dropped.
+    func crewMembers(groupId: String) -> AsyncStream<Set<String>>
 
     /// Marks me online in the crew without touching my last coordinates, so presence doesn't wait for the first GPS fix.
     func announcePresence(groupId: String, sharing: SharingState, foreground: Bool) async throws
@@ -136,6 +139,9 @@ public extension LocationStore {
     func setIntent(groupId: String, ref: String, status: IntentStatus?, etaAt: Int64?) async throws {
         try await setIntent(groupId: groupId, ref: ref, status: status, etaAt: etaAt, at: Int64(Date().timeIntervalSince1970 * 1000))
     }
+
+    /// A store that can't list members ends the stream at once: the reader then never filters.
+    func crewMembers(groupId: String) -> AsyncStream<Set<String>> { AsyncStream { $0.finish() } }
 
     // A store without a mesh behaves as if nothing was ever written: streams end at once, writes are refused.
     func meshKey(groupId: String) -> AsyncStream<String?> { AsyncStream { $0.finish() } }

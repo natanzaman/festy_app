@@ -26,6 +26,53 @@ public enum MeshSeedPolicy {
         if let gps = gpsTimestampMs, gps > 0, window.contains(gps) { return true }
         return fixTimeMs > 0 && window.contains(fixTimeMs)
     }
+
+    /// Whether a position the session decoded is kept. Before the handshake completes every position comes from the
+    /// dump, so it must be fresh; afterwards a friend's position is a live packet and its arrival time is true. My own
+    /// node's dump entry, though, arrives on the same stream after `.ready` with no origin marker (lora note 18), so its
+    /// arrival time is the handshake's and an old fix would read "just now": for my own node the rule always applies.
+    /// Drop the `isOwnNode` case once lora note 18 marks dump positions.
+    public static func accepts(isOwnNode: Bool, sessionReady: Bool, fixTimeMs: Int64, gpsTimestampMs: Int64?, nowMs: Int64) -> Bool {
+        if sessionReady, !isOwnNode { return true }
+        return isFresh(fixTimeMs: fixTimeMs, gpsTimestampMs: gpsTimestampMs, nowMs: nowMs)
+    }
+}
+
+/// How far off a node's position may be, for the "±" of a mesh or relayed fix. A node reports no accuracy, so this is an
+/// estimate: the GPS error plus the cell a reduced position precision rounds into.
+public enum MeshAccuracy {
+    /// Assumed GPS error of a node's position, in metres. An assumption, unverified until hardware check A
+    /// (`docs/mesh-acceptance.md`) measures a real node.
+    public static let nodeGpsErrorM: Double = 10
+    /// Metres per degree of latitude.
+    static let metresPerDegree: Double = 111_320
+    /// The position sits somewhere in a square cell: ~0.71 (half the diagonal) of its side is the worst-case offset.
+    static let cellFraction: Double = 0.71
+
+    /// `precisionBits` as Meshtastic sends it: lat/lng are integers of 1e-7° with the low `32 - bits` bits masked, so
+    /// the cell side is 2^(32 - bits) × 1e-7°. 0 (unspecified) and 32 mean full precision: the GPS error alone. The two
+    /// errors are independent, so they combine as a root sum of squares.
+    public static func estimate(precisionBits: UInt32) -> Double {
+        guard (1...31).contains(precisionBits) else { return nodeGpsErrorM }
+        let cellM = pow(2, Double(32 - precisionBits)) * 1e-7 * metresPerDegree
+        let rounding = cellFraction * cellM
+        return (rounding * rounding + nodeGpsErrorM * nodeGpsErrorM).squareRoot()
+    }
+}
+
+/// Keeps only crew members' entries. Relayed and mesh-attributed positions and statuses can name a uid that is not (or
+/// no longer) in the crew; `members == nil` means the member list has not arrived yet, so nothing is filtered.
+public enum CrewMembership {
+    public static func keep<V>(_ byUid: [String: V], members: Set<String>?) -> [String: V] {
+        guard let members else { return byUid }
+        return byUid.filter { members.contains($0.key) }
+    }
+
+    /// The same for `ref -> uid -> value` (relayed statuses); a ref left with nobody is dropped.
+    public static func keep<V>(byRef: [String: [String: V]], members: Set<String>?) -> [String: [String: V]] {
+        guard members != nil else { return byRef }
+        return byRef.mapValues { keep($0, members: members) }.filter { !$0.value.isEmpty }
+    }
 }
 
 /// "90 s ago" for the guidance card and the status row. Seconds up to two minutes, so a node beaconing every two

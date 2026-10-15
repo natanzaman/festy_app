@@ -158,3 +158,89 @@ final class MeshSaveDeadlineTests: XCTestCase {
         }
     }
 }
+
+final class MeshKeyUploadTests: XCTestCase {
+    let a = "festymesh://join?v=1&id=0a1b2c3d&k=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&n=Crew"
+    let b = "festymesh://join?v=1&id=ffffffff&k=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB&n=Crew"
+
+    func testATimedOutUploadIsPendingUntilTheServerAnswers() {
+        var upload = MeshKeyUpload()
+        upload.start(a)
+        XCTAssertFalse(upload.pending)                          // the deadline has not passed yet
+        upload.timedOut(a)
+        XCTAssertTrue(upload.pending)
+        upload.settled(a, landed: true)
+        XCTAssertFalse(upload.pending)
+    }
+
+    func testAnAnswerBeforeTheTimeoutIsNeverPending() {
+        var upload = MeshKeyUpload()
+        upload.start(a)
+        upload.settled(a, landed: true)
+        upload.timedOut(a)
+        XCTAssertFalse(upload.pending)
+    }
+
+    func testTheOptimisticEchoBeforeTheDeadlineDoesNotCountAsLanded() {
+        // The SDK echoes a queued write at once; offline the server never answers, so the notice must still come.
+        var upload = MeshKeyUpload()
+        upload.start(a)
+        upload.cloudChanged(a)
+        upload.timedOut(a)
+        XCTAssertTrue(upload.pending)
+    }
+
+    func testOurKeyOrAnotherInTheCloudEndsTheNotice() {
+        var upload = MeshKeyUpload()
+        upload.start(a); upload.timedOut(a)
+        upload.cloudChanged(nil)
+        XCTAssertTrue(upload.pending)
+        upload.cloudChanged("  ")
+        XCTAssertTrue(upload.pending)
+        upload.cloudChanged(a)
+        XCTAssertFalse(upload.pending)
+        // A different key: the conflict section takes over, so "uploads when you're back online" would be wrong.
+        var refused = MeshKeyUpload()
+        refused.start(a); refused.timedOut(a)
+        refused.cloudChanged(b)
+        XCTAssertFalse(refused.pending)
+    }
+
+    func testOneReuploadAtATimeAndNeverAKeyTheCloudRefused() {
+        var upload = MeshKeyUpload()
+        XCTAssertTrue(upload.mayReupload(a))
+        upload.start(a)
+        XCTAssertFalse(upload.mayReupload(a))                   // still held by the SDK
+        upload.timedOut(a)
+        XCTAssertFalse(upload.mayReupload(a))
+        upload.settled(a, landed: false)
+        XCTAssertFalse(upload.pending)
+        XCTAssertFalse(upload.mayReupload(a))                   // refused once: another device's key is the crew's
+        XCTAssertTrue(upload.mayReupload(b))
+    }
+
+    func testALateAnswerForAnotherWriteChangesNothing() {
+        var upload = MeshKeyUpload()
+        upload.start(a); upload.timedOut(a)
+        upload.settled(b, landed: false)
+        XCTAssertTrue(upload.pending)
+        XCTAssertTrue(upload.refused.isEmpty)                   // not ours to remember
+        // After a reset (the service stopped) an old write's answer is ignored too.
+        upload = MeshKeyUpload()
+        upload.settled(a, landed: false)
+        XCTAssertTrue(upload.mayReupload(a))
+    }
+
+    func testSettledSaysWhetherTheKeyIsNowTheCloudCopyOrWasRefused() {
+        var upload = MeshKeyUpload()
+        upload.start(a); upload.timedOut(a)
+        XCTAssertEqual(upload.settled(a, landed: true), .landed)
+        upload.start(b); upload.timedOut(b)
+        XCTAssertEqual(upload.settled(b, landed: false), .refused)
+        XCTAssertTrue(upload.refused.contains("ffffffff"))
+        // An answer for a write this no longer follows is neither.
+        XCTAssertEqual(upload.settled(a, landed: true), .ignored)
+        var fresh = MeshKeyUpload()
+        XCTAssertEqual(fresh.settled(a, landed: false), .ignored)
+    }
+}

@@ -240,8 +240,9 @@ extension CrewModel {
 
     // MARK: Positions
 
-    /// `locations` from the newest of each friend's cloud entry, relayed fix and the fix this phone's node heard. Every
-    /// source change is also the relay's cue: what it should upload depends on all three.
+    /// `locations` from the newest of each friend's cloud entry, relayed fix and the fix this phone's node heard; a
+    /// relayed or heard fix for someone not in the crew is dropped. Every source change is also the relay's cue: what it
+    /// should upload depends on all three.
     func remergeLocations() {
         let now = Self.nowMs()
         // A member who said `sharingPaused` over the mesh: their node still beacons, so its fixes (heard or relayed)
@@ -250,19 +251,22 @@ extension CrewModel {
         let meshByUid = MeshFixAttribution.attribute(mesh?.nodeFixes ?? [:], roster: meshRoster, nowMs: now)
             .filter { !paused.contains($0.key) }
         let merged = LocationMerge.merge(cloud: cloudLocations, relayed: relayedFixes.filter { !paused.contains($0.key) },
-                                         mesh: meshByUid, myUid: myUid, nowMs: now)
+                                         mesh: meshByUid, myUid: myUid, nowMs: now, members: crewMemberUids)
         locations = EventOverlay.hidePaused(merged, uids: paused)
         updateRate()
         watchProfiles(locations.keys)
         meshRelay?.fixesChanged()
     }
 
-    /// The relay's snapshot; nil once the runtime is gone. `lastUploadMs` is the relay's own.
+    /// The relay's snapshot; nil once the runtime is gone. `lastUploadMs` is the relay's own. Nobody outside the crew
+    /// is relayed.
     private func relayInputs() -> RelayPlanner.Inputs? {
         guard let runtime = mesh else { return nil }
         let now = Self.nowMs()
-        return RelayPlanner.Inputs(fixes: MeshFixAttribution.attribute(runtime.nodeFixes, roster: meshRoster, nowMs: now),
-                                   cloud: cloudLocations, relayed: relayedFixes, myUid: myUid, nowMs: now,
+        let fixes = MeshFixAttribution.attribute(runtime.nodeFixes, roster: meshRoster, nowMs: now)
+        return RelayPlanner.Inputs(fixes: CrewMembership.keep(fixes, members: crewMemberUids),
+                                   cloud: cloudLocations, relayed: CrewMembership.keep(relayedFixes, members: crewMemberUids),
+                                   myUid: myUid, nowMs: now,
                                    relayEnabled: meshConfig.relay, cloudConnected: cloudConnected,
                                    pausedUids: meshOverlay.pausedUids(cloud: cloudLocations))
     }
@@ -277,9 +281,9 @@ extension CrewModel {
         if overlay.paused != pausedBefore { remergeLocations() }
     }
 
-    /// `intents` from the cloud, the relayed copies and what this phone heard, tombstones dropped.
+    /// `intents` from the cloud, the relayed copies (crew members only) and what this phone heard, tombstones dropped.
     func remergeIntents() {
-        intents = IntentMerge.visible(IntentMerge.merge(cloud: cloudIntents, relayed: relayedIntents,
+        intents = IntentMerge.visible(IntentMerge.merge(cloud: cloudIntents, relayed: CrewMembership.keep(byRef: relayedIntents, members: crewMemberUids),
                                                         overlay: meshOverlay.statuses, nowMs: Self.nowMs()))
     }
 

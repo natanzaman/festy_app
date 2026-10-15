@@ -20,22 +20,25 @@ extension MeshRuntime {
         if changed { onNodeFixesChanged?() }
     }
 
-    /// A position the session decoded. Before the handshake completes these come from the dump (my own node's entry
-    /// is emitted that way), so the same freshness rule applies; afterwards the arrival time is a true arrival.
+    /// A position the session decoded. Before the handshake completes these come from the dump, so the same freshness
+    /// rule applies; afterwards a friend's arrival time is a true arrival. My own node's dump entry also arrives after
+    /// `.ready` (lora note 18: no origin marker yet), so my node always gets the rule (`MeshSeedPolicy.accepts`).
     func handle(position: NodePosition, _ ctx: MeshContext) {
         guard context === ctx else { return }
         let now = clock.nowMs()
-        if case .ready = ctx.sessionState {} else if !MeshSeedPolicy.isFresh(fixTimeMs: position.fixTimeMs,
-                                                                               gpsTimestampMs: position.gpsTimestampMs, nowMs: now) {
-            return
-        }
+        let ready: Bool
+        if case .ready = ctx.sessionState { ready = true } else { ready = false }
+        let isOwnNode = position.nodeNum == pairedNodeNum || position.nodeNum == ctx.myNum
+        guard MeshSeedPolicy.accepts(isOwnNode: isOwnNode, sessionReady: ready, fixTimeMs: position.fixTimeMs,
+                                     gpsTimestampMs: position.gpsTimestampMs, nowMs: now) else { return }
         if record(position, now: now) { onNodeFixesChanged?() }
     }
 
     /// Keeps the newest fix per node (by resolved time); returns whether anything changed.
     private func record(_ p: NodePosition, now: Int64) -> Bool {
         let fix = MeshFix(nodeNum: p.nodeNum, lat: p.lat, lng: p.lng, altitudeM: p.altitudeM.map(Double.init),
-                          fixTimeMs: p.fixTimeMs, gpsTimestampMs: p.gpsTimestampMs, receivedAtMs: p.receivedAtMs > 0 ? p.receivedAtMs : now)
+                          fixTimeMs: p.fixTimeMs, gpsTimestampMs: p.gpsTimestampMs, receivedAtMs: p.receivedAtMs > 0 ? p.receivedAtMs : now,
+                          precisionBits: p.precisionBits)
         if let old = nodeFixes[p.nodeNum], old.resolvedTimeMs(nowMs: now) > fix.resolvedTimeMs(nowMs: now) { return false }
         nodeFixes[p.nodeNum] = fix
         if p.nodeNum == pairedNodeNum || p.nodeNum == context?.myNum { myNodeFix = fix }

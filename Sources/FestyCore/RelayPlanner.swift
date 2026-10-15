@@ -42,8 +42,10 @@ public enum RelayPlanner {
         let decision = policy.shouldUpload(fix: fix, uid: uid, cloud: inputs.cloud[uid], relayed: inputs.relayed[uid],
                                            lastUploadMs: inputs.lastUploadMs[uid], nowMs: inputs.nowMs)
         guard decision.upload else { return nil }
-        // `ts` is the store's (server time); `relayedBy` is mine, as the rules require.
-        return RelayedFix(lat: fix.lat, lng: fix.lng, acc: nil, fixTs: fix.resolvedTimeMs(nowMs: inputs.nowMs),
+        // `ts` is the store's (server time); `relayedBy` is mine, as the rules require. `acc` is the same estimate this
+        // phone shows for the fix, so every phone's "±" for it agrees.
+        return RelayedFix(lat: fix.lat, lng: fix.lng, acc: MeshAccuracy.estimate(precisionBits: fix.precisionBits),
+                          fixTs: fix.resolvedTimeMs(nowMs: inputs.nowMs),
                           src: "node", relayedBy: inputs.myUid, ts: 0)
     }
 }

@@ -13,11 +13,28 @@ public struct MeshFix: Codable, Equatable, Sendable {
     public var fixTimeMs: Int64         // the node's own stamp on the position packet
     public var gpsTimestampMs: Int64?   // the GPS fix time inside the packet, when the node sent one
     public var receivedAtMs: Int64      // this phone's clock when the packet arrived
+    /// Meshtastic position precision: the bits of lat/lng the node kept (0: unspecified, 32: all). `MeshAccuracy` turns
+    /// it into an error radius.
+    public var precisionBits: UInt32
 
     public init(nodeNum: UInt32, lat: Double, lng: Double, altitudeM: Double? = nil, fixTimeMs: Int64,
-                gpsTimestampMs: Int64? = nil, receivedAtMs: Int64) {
+                gpsTimestampMs: Int64? = nil, receivedAtMs: Int64, precisionBits: UInt32 = 0) {
         self.nodeNum = nodeNum; self.lat = lat; self.lng = lng; self.altitudeM = altitudeM
         self.fixTimeMs = fixTimeMs; self.gpsTimestampMs = gpsTimestampMs; self.receivedAtMs = receivedAtMs
+        self.precisionBits = precisionBits
+    }
+
+    /// Fixes persisted before `precisionBits` existed have no such key: they read as unspecified.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        nodeNum = try c.decode(UInt32.self, forKey: .nodeNum)
+        lat = try c.decode(Double.self, forKey: .lat)
+        lng = try c.decode(Double.self, forKey: .lng)
+        altitudeM = try c.decodeIfPresent(Double.self, forKey: .altitudeM)
+        fixTimeMs = try c.decode(Int64.self, forKey: .fixTimeMs)
+        gpsTimestampMs = try c.decodeIfPresent(Int64.self, forKey: .gpsTimestampMs)
+        receivedAtMs = try c.decode(Int64.self, forKey: .receivedAtMs)
+        precisionBits = try c.decodeIfPresent(UInt32.self, forKey: .precisionBits) ?? 0
     }
 
     /// The time this fix competes with under newest-fix-wins.

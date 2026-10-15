@@ -136,7 +136,7 @@ final class MeshRuntime {
     var storage: MeshStorage { services.storage }
 
     /// Bluetooth off, not allowed or unsupported, in words; nil while it is fine or unknown.
-    var bluetoothProblem: Explanation? { bluetoothState.flatMap(FailureExplainer.bluetoothProblem) }
+    var bluetoothProblem: Explanation? { bluetoothState.flatMap(MeshWording.bluetoothProblem) }
 
     var isPaired: Bool { appState.pairedPeripheralId != nil }
 
@@ -488,7 +488,7 @@ final class MeshRuntime {
         scanTask = nil
         pruneTask?.cancel()
         pruneTask = nil
-        link = .error(FailureExplainer.explain(error))
+        link = .error(MeshWording.explain(error))
     }
 
     private func hear(_ found: DiscoveredNode) {
@@ -546,7 +546,7 @@ final class MeshRuntime {
 
     /// An error as a banner: the explainer's words, never the error's own text (a path or a value could be in it).
     func report(_ error: Error, id: String, persistent: Bool) {
-        setBanner(MeshBanner(id: id, kind: .error, explanation: FailureExplainer.explain(error), persistent: persistent))
+        setBanner(MeshBanner(id: id, kind: .error, explanation: MeshWording.explain(error), persistent: persistent))
     }
 
     func setBanner(_ banner: MeshBanner) {

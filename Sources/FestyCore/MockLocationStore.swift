@@ -32,6 +32,7 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
     private let connectedFeed = Feed<Bool>(true)
     private var connectedNow = true
     private var crewsById: [String: (meta: GroupMeta, members: Set<String>)] = [:]
+    private var memberFeeds: [String: Feed<Set<String>>] = [:]
     private var simulation: Task<Void, Never>?
     private let now: @Sendable () -> Int64
     private let center: (lat: Double, lng: Double)
@@ -199,6 +200,7 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
         let gid = UUID().uuidString
         let meta = GroupMeta(name: name, createdBy: uid, createdAt: now(), joinCode: code, eventId: eventId, expiresAt: expiresAt)
         lock.withLock { crewsById[gid] = (meta, [uid]) }
+        refreshMembers()
         return CrewInfo(groupId: gid, meta: meta)
     }
 
@@ -206,16 +208,19 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
         let code = code.trimmingCharacters(in: .whitespaces).uppercased()
         guard JoinCodeGenerator.isValid(code) else { throw CrewError.invalidCode }
         let nowMs = now()
-        return try lock.withLock {
+        let info = try lock.withLock {
             guard let (gid, crew) = crewsById.first(where: { $0.value.meta.joinCode == code }) else { throw CrewError.codeNotFound }
             guard crew.meta.expiresAt > nowMs else { throw CrewError.codeExpired }
             crewsById[gid]?.members.insert(uid)
             return CrewInfo(groupId: gid, meta: crew.meta)
         }
+        refreshMembers()
+        return info
     }
 
     public func leaveCrew(groupId: String, uid: String) async throws {
         lock.withLock { _ = crewsById[groupId]?.members.remove(uid) }
+        refreshMembers()
         lock.withLock { _ = live[groupId]?.removeValue(forKey: uid) }
         meshNodeFeed(groupId).mutate { $0[uid] = nil }
     }
@@ -322,6 +327,25 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
 
     public func connected() -> AsyncStream<Bool> { connectedFeed.stream() }
 
+    /// The crew's members plus the simulated friends: they stand in for members who joined on their own phones.
+    public func crewMembers(groupId: String) -> AsyncStream<Set<String>> {
+        lock.withLock { () -> Feed<Set<String>> in
+            if let f = memberFeeds[groupId] { return f }
+            let f = Feed<Set<String>>(memberSet(groupId)); memberFeeds[groupId] = f; return f
+        }.stream()
+    }
+
+    /// Call with `lock` held.
+    private func memberSet(_ gid: String) -> Set<String> {
+        guard let crew = crewsById[gid] else { return [] }
+        return crew.members.union(friends.map(\.uid))
+    }
+
+    private func refreshMembers() {
+        let updates = lock.withLock { memberFeeds.map { ($0.value, memberSet($0.key)) } }
+        for (feed, members) in updates { feed.mutate { $0 = members } }
+    }
+
     /// For demos and tests: whether the mock "has service"; `connected()` follows it.
     public var isConnected: Bool {
         get { lock.withLock { connectedNow } }
@@ -339,6 +363,7 @@ public final class MockLocationStore: LocationStore, @unchecked Sendable {
             friends.append(Friend(uid: uid, name: name, colorHex: colorHex, lat: center.lat + offset.lat,
                                   lng: center.lng + offset.lng, heading: 90))
         }
+        refreshMembers()
     }
 
     /// For demos and tests: a member's cloud entry as their own phone would have left it (offline, stale, paused).

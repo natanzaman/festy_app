@@ -82,6 +82,10 @@ struct MeshPairingView: View {
         if let keys = model.meshKeys, keys.keyConflict { MeshKeyConflictView(keys: keys) }
         Section {
             if let problem = model.meshKeys?.problem { MeshExplanationView(explanation: problem) }
+            if model.meshKeys?.uploadPending == true {
+                Label("Crew key saved on this phone. It uploads to the crew when you're back online.", systemImage: "icloud.and.arrow.up")
+                    .font(.footnote)
+            }
             if !mesh.hasCrewKey {
                 Label("Waiting for the crew key…", systemImage: "key").foregroundStyle(.secondary)
             }

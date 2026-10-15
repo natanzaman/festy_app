@@ -22,6 +22,10 @@ final class MeshKeyService {
     /// The cloud's key has been read at least once since `start` (the scan path needs it to judge a scan).
     private(set) var cloudKnown = false
     private(set) var cloudHasKey = false
+    /// The owner's key upload (a mint or a re-upload) missed its deadline: the key is saved here and the SDK keeps the
+    /// write queued until the phone is back online.
+    var uploadPending: Bool { upload.pending }
+    private(set) var upload = MeshKeyUpload()
 
     struct ConflictIds: Equatable {
         let mine: String
@@ -38,6 +42,10 @@ final class MeshKeyService {
     /// The mint in flight: its Firebase write runs off the stream loop, which skips cloud values until it settles
     /// (the echo of the optimistic write is ours; a foreign key refuses the write and is adopted on the refusal path).
     @ObservationIgnored private var mintTask: Task<Void, Never>?
+    /// Bumped by every new mint and by `stop()`, so a finished mint task clears `mintTask` only if still current.
+    @ObservationIgnored private var mintGeneration = 0
+    /// Bumped by `stop()`: an answer that arrives after a restart (maybe in another crew) belongs to no one.
+    @ObservationIgnored private var session = 0
     @ObservationIgnored private var local: CrewInvite?
     /// The id of a mint the cloud refused: the SDK echoes the optimistic write before reverting it, and that echo must
     /// not be adopted as if another phone had minted it.
@@ -80,18 +88,26 @@ final class MeshKeyService {
                 if mintTask != nil { continue }
                 if let cloud, let refused = refusedMintId, MeshKeyReconcile.inviteId(cloud) == refused { continue }
                 noteCloud(cloud)
+                upload.cloudChanged(cloud)
                 let current: String? = (try? local?.encoded()) ?? nil
                 switch MeshKeyReconcile.decide(local: current, cloud: cloud, isOwner: isOwner) {
                 case .keepLocal:
                     clearConflict()
                     problem = nil
-                    // The cloud lost its copy (or never had one) while the owner still holds the key: put it back.
-                    if isOwner, cloud == nil, let current { try? await store.setMeshKey(current, groupId: groupId) }
+                case .reupload(let text):
+                    // The cloud lost its copy (or never had one) while the owner still holds the key: put it back,
+                    // off the loop (offline the write never returns, and the loop must keep reading).
+                    clearConflict()
+                    problem = nil
+                    reupload(text, store: store, groupId: groupId)
                 case .mint:
+                    mintGeneration += 1
+                    let generation = mintGeneration
                     mintTask = Task { [weak self] in
                         guard let self else { return }
                         await mint(store: store, groupId: groupId, crewName: crewName, secrets: secrets, onInvite: onInvite)
-                        mintTask = nil
+                        // A stopped service may have started a newer mint since: only clear our own.
+                        if mintGeneration == generation { mintTask = nil }
                     }
                 case .adoptCloud(let text):
                     await adopt(text, groupId: groupId, secrets: secrets, onInvite: onInvite)
@@ -107,16 +123,19 @@ final class MeshKeyService {
         task = nil
         mintTask?.cancel()
         mintTask = nil
+        mintGeneration += 1
+        session += 1
         context = nil
         cloudInvite = nil
         cloudKnown = false
         cloudHasKey = false
+        upload = MeshKeyUpload()
     }
 
     /// Reads the Keychain invite, and drops it when it belongs to another crew. Run before `MeshRuntime.start()`, so
     /// the runtime never attaches a stale crew's invite (its queue file, crew gate and guard) before the check.
     func loadLocal(secrets: AppSecrets, groupId: String) async {
-        do { local = try await secrets.loadInvite() } catch { problem = FailureExplainer.explain(error) }
+        do { local = try await secrets.loadInvite() } catch { problem = MeshWording.explain(error) }
         guard local != nil, UserDefaults.standard.string(forKey: groupKey) != groupId else { return }
         try? await secrets.removeInvite()
         local = nil
@@ -148,7 +167,7 @@ final class MeshKeyService {
             do {
                 try await save(invite, context: context)
             } catch {
-                let explanation = FailureExplainer.explain(error)
+                let explanation = MeshWording.explain(error)
                 problem = explanation
                 return .failed(explanation)
             }
@@ -174,14 +193,18 @@ final class MeshKeyService {
     // MARK: Internals
 
     /// Upload first, then save: a key the cloud refused (another of the owner's devices minted first) must not stay on
-    /// this phone, so the refusal re-reads the cloud and adopts what is there.
+    /// this phone, so the refusal re-reads the cloud and adopts what is there. No answer within the deadline (offline):
+    /// the key is saved anyway and the SDK keeps the write queued (`uploadPending`). If that write is refused later, the
+    /// cloud shows the other key and the conflict section asks; the local key is never replaced silently.
     private func mint(store: LocationStore, groupId: String, crewName: String, secrets: AppSecrets,
                       onInvite: @MainActor (CrewInvite?) async -> Void) async {
         refusedMintId = nil
         let invite = CrewInvite(crewKey: CrewKey.generate(), crewName: MeshCrewName.forInvite(crewName))
         guard let encoded = try? invite.encoded() else { return }
+        let landed: Bool
+        upload.start(encoded)
         do {
-            try await store.setMeshKey(encoded, groupId: groupId)
+            landed = try await uploadWithDeadline(encoded, store: store, groupId: groupId)
         } catch {
             if Task.isCancelled { return }
             refusedMintId = MeshKeyReconcile.inviteId(encoded)
@@ -192,16 +215,17 @@ final class MeshKeyService {
                 noteCloud(cloud)
                 await adopt(cloud, groupId: groupId, secrets: secrets, onInvite: onInvite)
             } else {
-                problem = FailureExplainer.explain(error)
+                problem = MeshWording.explain(error)
             }
             return
         }
         if Task.isCancelled { return }
-        noteCloud(encoded)
+        // Still queued: its echo is not the cloud's copy, so the cloud is left as last read.
+        if landed { noteCloud(encoded) }
         do {
             try await secrets.saveInvite(invite)
         } catch {
-            problem = FailureExplainer.explain(error)
+            problem = MeshWording.explain(error)
             return
         }
         UserDefaults.standard.set(groupId, forKey: groupKey)
@@ -209,6 +233,59 @@ final class MeshKeyService {
         clearConflict()
         problem = nil
         await onInvite(invite)
+    }
+
+    /// The owner's key back into an empty cloud, without holding up the stream loop. At most one write in flight, and
+    /// never a key the cloud refused: the cloud then holds another key, and its value arrives as a conflict.
+    private func reupload(_ encoded: String, store: LocationStore, groupId: String) {
+        guard upload.mayReupload(encoded) else { return }
+        upload.start(encoded)                               // now, so the loop's next value can't start a second one
+        let started = session
+        Task { [weak self] in
+            do {
+                _ = try await self?.uploadWithDeadline(encoded, store: store, groupId: groupId)
+            } catch {
+                // Refused in time: nobody else reports it, and `refused` blocks any retry.
+                guard let self, context != nil, session == started else { return }
+                problem = MeshWording.explain(error)
+            }
+        }
+    }
+
+    /// Writes `meshKey` (after `upload.start`), answering within `CrewModel.saveDeadline`: true when the server took
+    /// it, false when it is still queued (`uploadPending` until the server answers). Throws when refused in time. The
+    /// write runs on past the deadline and reports its own answer to `upload`.
+    private func uploadWithDeadline(_ encoded: String, store: LocationStore, groupId: String) async throws -> Bool {
+        let outcome = try await MeshSaveDeadline.race(seconds: CrewModel.saveDeadline) { [weak self] in
+            do {
+                try await store.setMeshKey(encoded, groupId: groupId)
+            } catch {
+                await self?.uploadSettled(encoded, landed: false, error: error)
+                throw error
+            }
+            await self?.uploadSettled(encoded, landed: true)
+            return true
+        }
+        guard outcome == .timedOut else { return true }
+        upload.timedOut(encoded)
+        return false
+    }
+
+    /// A write's own answer. After the deadline nobody is waiting on it, so it is recorded here: a landed key that is
+    /// this phone's becomes the cloud copy (Firebase sends no new value when a queued write is confirmed unchanged),
+    /// and a refusal is shown. An answer in time is the caller's (the mint's catch, the re-upload's catch).
+    private func uploadSettled(_ encoded: String, landed: Bool, error: Error? = nil) {
+        let late = upload.pending
+        switch upload.settled(encoded, landed: landed) {
+        case .ignored:
+            break
+        case .landed:
+            // `upload` only ever tracks this phone's own key and `stop()` resets it, so a landed write is our key even
+            // when a mint's `local` isn't set yet (it lands while the Keychain save is still running).
+            noteCloud(encoded)
+        case .refused:
+            if late, context != nil, let error { problem = MeshWording.explain(error) }
+        }
     }
 
     private func adopt(_ text: String, groupId: String, secrets: AppSecrets,
@@ -223,7 +300,7 @@ final class MeshKeyService {
             await onInvite(invite)
         } catch {
             // The explanation names the kind of problem, never the text.
-            problem = FailureExplainer.explain(error)
+            problem = MeshWording.explain(error)
         }
     }
 

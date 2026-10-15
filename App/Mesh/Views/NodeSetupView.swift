@@ -20,11 +20,13 @@ struct NodeSetupView: View {
             } else if !mesh.link.isReady && !mesh.setup.isBusy {
                 Text("Connect to the node first. This needs a working link.").foregroundStyle(.secondary)
             } else {
-                pinRows
                 if let match = mesh.crewMatch, mesh.setup == .idle || mesh.setup == .needsApply([]) {
                     Label(match ? "This node is set up for your crew" : "This node is not set up for your crew",
                           systemImage: match ? "checkmark.circle" : "exclamationmark.circle").font(.subheadline)
                 }
+                // What differs reads with the status and the "not set up for your crew" banner above, not under the PIN.
+                differences
+                pinRows
                 setupRows
             }
         } header: {
@@ -110,6 +112,14 @@ struct NodeSetupView: View {
 
     // MARK: Check and apply
 
+    @ViewBuilder private var differences: some View {
+        if case .needsApply(let ids) = mesh.setup, !ids.isEmpty {
+            Text("\(ids.count) setting\(ids.count == 1 ? "" : "s") differ:").font(.subheadline.bold())
+            ForEach(ids, id: \.self) { Text($0).font(.callout.monospaced()) }
+            Text("Values are not shown here. Apply writes the crew's values to these settings only.").font(.footnote)
+        }
+    }
+
     @ViewBuilder private var setupRows: some View {
         switch mesh.setup {
         case .idle:
@@ -121,9 +131,7 @@ struct NodeSetupView: View {
                 Label("The node already matches the crew setup.", systemImage: "checkmark.circle")
                 checkButton
             } else {
-                Text("\(ids.count) setting\(ids.count == 1 ? "" : "s") differ:").font(.subheadline.bold())
-                ForEach(ids, id: \.self) { Text($0).font(.callout.monospaced()) }
-                Text("Values are not shown here. Apply writes the crew's values to these settings only.").font(.footnote)
+                // The list itself is `differences`, at the top of the section.
                 Button("Apply\u{2026}") { applyIds = ids }.buttonStyle(.borderedProminent)
                 Button("Cancel") { mesh.resetSetup() }
             }

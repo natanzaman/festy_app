@@ -75,6 +75,9 @@ final class CrewModel {
     @ObservationIgnored var meshTasks: [Task<Void, Never>] = []
     @ObservationIgnored var cloudLocations: [String: LiveLocation] = [:]
     @ObservationIgnored var relayedFixes: [String: RelayedFix] = [:]
+    /// `groups/$gid/members`: relayed and mesh positions (and relayed statuses) for anyone else are dropped. Nil until
+    /// the first value (or for a store that can't list members): nothing is filtered.
+    @ObservationIgnored var crewMemberUids: Set<String>?
     /// The store's view of the backend link; a relay is only planned while it holds.
     @ObservationIgnored var cloudConnected = true
     @ObservationIgnored var meshRelay: MeshRelay?
@@ -105,6 +108,7 @@ final class CrewModel {
     private let locationManager = LocationManager()
     private var started = false
     private var crewTask: Task<Void, Never>?
+    private var membersTask: Task<Void, Never>?
     private var pinsTask: Task<Void, Never>?
     private var intentsTask: Task<Void, Never>?
     private var planTasks: [Task<Void, Never>] = []
@@ -281,6 +285,7 @@ final class CrewModel {
     private func stopCrewTasks() {
         finder.detach()
         crewTask?.cancel(); pinsTask?.cancel(); intentsTask?.cancel()
+        membersTask?.cancel(); membersTask = nil; crewMemberUids = nil
         planTasks.forEach { $0.cancel() }; planTasks = []
         // The mesh first: it drops every source of `locations`, so no merge after this can re-create profile listeners.
         stopMesh()
@@ -303,6 +308,17 @@ final class CrewModel {
                 guard !Task.isCancelled else { break }   // a snapshot already resumed when stopCrewTasks ran must not rebuild the old crew's listeners
                 self.cloudLocations = snapshot
                 self.remergeLocations()
+            }
+        }
+        membersTask?.cancel()
+        crewMemberUids = nil
+        membersTask = Task { [store] in
+            for await uids in store.crewMembers(groupId: crew.groupId) {
+                guard !Task.isCancelled else { break }
+                // I am a member while I can read the list, so an empty one is not an answer: filter nothing.
+                self.crewMemberUids = uids.isEmpty ? nil : uids
+                self.remergeLocations()
+                self.remergeIntents()
             }
         }
         startMesh(crew)
@@ -749,12 +765,18 @@ final class CrewModel {
         let t = Self.nowMs()
         guard asHeartbeat || t - lastPublishMs >= (highRate ? 1_000 : 5_000) else { return }
         lastPublishMs = t
-        send(LiveLocation(lat: fix.coordinate.latitude, lng: fix.coordinate.longitude,
-                          acc: fix.horizontalAccuracy >= 0 ? fix.horizontalAccuracy : nil,
-                          heading: fix.course >= 0 ? fix.course : nil,
-                          speed: fix.speed >= 0 ? fix.speed : nil,
-                          fixTs: Int64(fix.timestamp.timeIntervalSince1970 * 1000),
-                          sharing: .live, online: true, lastSeen: t, foreground: isForeground, navTo: navTargetUid))
+        send(liveLocation(from: fix).heartbeat(nowMs: t))
+    }
+
+    /// My `live/` entry for a fix, before the presence stamp (`LiveLocation.heartbeat`). `foreground` and `navTo`
+    /// follow the app, not the fix, so a heartbeat refreshes them too.
+    private func liveLocation(from fix: CLLocation) -> LiveLocation {
+        LiveLocation(lat: fix.coordinate.latitude, lng: fix.coordinate.longitude,
+                     acc: fix.horizontalAccuracy >= 0 ? fix.horizontalAccuracy : nil,
+                     heading: fix.course >= 0 ? fix.course : nil,
+                     speed: fix.speed >= 0 ? fix.speed : nil,
+                     fixTs: Int64(fix.timestamp.timeIntervalSince1970 * 1000),
+                     sharing: .live, foreground: isForeground, navTo: navTargetUid)
     }
 
     /// My node's GPS as my location (`MyLocationDirector` chose the node): the same write as a phone fix, with the node's

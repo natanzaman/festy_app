@@ -359,6 +359,15 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
         return result
     }
 
+    /// The keys of `groups/$gid/members` (members may read it).
+    func crewMembers(groupId: String) -> AsyncStream<Set<String>> {
+        observe("groups/\(groupId)/members") { snapshot in
+            var uids = Set<String>()
+            for case let child as DataSnapshot in snapshot.children { uids.insert(child.key) }
+            return uids
+        }
+    }
+
     func meshKey(groupId: String) -> AsyncStream<String?> {
         observe("groups/\(groupId)/meshKey") { $0.value as? String }
     }

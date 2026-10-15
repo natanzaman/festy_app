@@ -97,3 +97,55 @@ final class MeshRosterSyncTests: XCTestCase {
         XCTAssertFalse(MeshRosterSync.applyCloud(cloud, to: &roster))
     }
 }
+
+final class MeshSeedPolicyAcceptsTests: XCTestCase {
+    let now: Int64 = 1_700_000_000_000
+
+    func testAFriendsLivePacketIsKeptOnceReadyWhateverItsStamps() {
+        XCTAssertTrue(MeshSeedPolicy.accepts(isOwnNode: false, sessionReady: true, fixTimeMs: now - 30 * minute, gpsTimestampMs: nil, nowMs: now))
+        XCTAssertTrue(MeshSeedPolicy.accepts(isOwnNode: false, sessionReady: true, fixTimeMs: 0, gpsTimestampMs: nil, nowMs: now))
+    }
+
+    func testBeforeReadyEveryPositionMustBeFresh() {
+        XCTAssertFalse(MeshSeedPolicy.accepts(isOwnNode: false, sessionReady: false, fixTimeMs: now - 30 * minute, gpsTimestampMs: nil, nowMs: now))
+        XCTAssertTrue(MeshSeedPolicy.accepts(isOwnNode: false, sessionReady: false, fixTimeMs: now - minute, gpsTimestampMs: nil, nowMs: now))
+    }
+
+    func testMyOwnNodeMustBeFreshEvenWhenReady() {
+        // Its NodeDB-dump entry arrives after `.ready` with the handshake time as arrival: an old stamp must not read "just now".
+        XCTAssertFalse(MeshSeedPolicy.accepts(isOwnNode: true, sessionReady: true, fixTimeMs: now - 30 * minute,
+                                              gpsTimestampMs: now - 30 * minute, nowMs: now))
+        XCTAssertFalse(MeshSeedPolicy.accepts(isOwnNode: true, sessionReady: true, fixTimeMs: 0, gpsTimestampMs: nil, nowMs: now))
+        XCTAssertTrue(MeshSeedPolicy.accepts(isOwnNode: true, sessionReady: true, fixTimeMs: now - minute, gpsTimestampMs: nil, nowMs: now))
+    }
+}
+
+final class MeshAccuracyTests: XCTestCase {
+    func testFullPrecisionIsTheNodeGpsErrorAlone() {
+        XCTAssertEqual(MeshAccuracy.estimate(precisionBits: 0), MeshAccuracy.nodeGpsErrorM)
+        XCTAssertEqual(MeshAccuracy.estimate(precisionBits: 32), MeshAccuracy.nodeGpsErrorM)
+        XCTAssertEqual(MeshAccuracy.nodeGpsErrorM, 10)
+    }
+
+    func testReducedPrecisionAddsTheCell() {
+        // 16 bits: a cell of 2^16 × 1e-7° ≈ 729.5 m; 0.71 of it ≈ 518 m, combined with 10 m.
+        XCTAssertEqual(MeshAccuracy.estimate(precisionBits: 16), 518.08, accuracy: 1)
+        // 13 bits (a common "approximate" channel setting): ≈ 4.1 km.
+        XCTAssertEqual(MeshAccuracy.estimate(precisionBits: 13), 4143.8, accuracy: 1)
+        XCTAssertGreaterThan(MeshAccuracy.estimate(precisionBits: 31), MeshAccuracy.nodeGpsErrorM)
+        XCTAssertLessThan(MeshAccuracy.estimate(precisionBits: 31), MeshAccuracy.estimate(precisionBits: 30))
+    }
+}
+
+final class CrewMembershipTests: XCTestCase {
+    func testNilMeansNoFilter() {
+        XCTAssertEqual(CrewMembership.keep(["a": 1, "s": 2], members: nil), ["a": 1, "s": 2])
+        XCTAssertEqual(CrewMembership.keep(byRef: ["pin:1": ["a": 1, "s": 2]], members: nil), ["pin:1": ["a": 1, "s": 2]])
+    }
+
+    func testStrangersAreDropped() {
+        XCTAssertEqual(CrewMembership.keep(["a": 1, "s": 2], members: ["a"]), ["a": 1])
+        // A ref left with nobody goes too.
+        XCTAssertEqual(CrewMembership.keep(byRef: ["pin:1": ["a": 1, "s": 2], "pin:2": ["s": 3]], members: ["a"]), ["pin:1": ["a": 1]])
+    }
+}

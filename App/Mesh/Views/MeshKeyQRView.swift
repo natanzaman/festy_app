@@ -197,7 +197,7 @@ private struct KeyScan: View {
             await adopt(invite, confirmed: false)
         } catch {
             // The explanation names the kind of problem, never the text.
-            result = .failed(FailureExplainer.explain(error))
+            result = .failed(MeshWording.explain(error))
         }
     }
 
