@@ -25,7 +25,6 @@ extension MeshRuntime {
             if case .ready = state { ctx.linkDownSinceMs = nil } else {
                 // Every state but ready ends the announce run (Reconnect stops and starts the session without a
                 // reconnect state): the next ready with the match announces again and rewrites my roster entry.
-                ctx.crewReadyAnnounced = false
                 announcer.disconnect()
             }
             if case .stopped = state { ctx.linkDownSinceMs = nil }
@@ -137,7 +136,7 @@ extension MeshRuntime {
             onRosterAnnounce?(fromNode, announce.uid, announce.sentAtMs)
         case .incomingEvent(let incoming):
             onIncomingEvent?(incoming.fromNode, incoming)
-        case .outbound, .outboundEvent, .incomingText, .dropped, .receiptsSent, .receiptsReceived:
+        case .outbound, .outboundEvent, .incomingText, .dropped, .receiptsSent, .receiptsReceived, .receiptsRequeued:
             break
         }
     }
@@ -207,10 +206,13 @@ extension MeshRuntime {
         if match == true {
             nodeNeedsSetup = false
             removeBanner(id: "node.notConfigured")
-            if sessionReady, !ctx.crewReadyAnnounced, let num = ctx.myNum {
-                ctx.crewReadyAnnounced = true
+            // The announce driver answers "first ready of this connection" (true once, until a non-ready state, a crew
+            // change or a stop disconnects it), so `onCrewReady` fires once per connect, not on every status refresh.
+            // Needs the engine: `detachCrew` clears it before its awaits, while the old crew's match still holds, so a
+            // refresh in that window must not use up the new crew's first-ready signal (its announce would go nowhere
+            // and the next one waits for the 24-36 min tick).
+            if sessionReady, ctx.engine != nil, let num = ctx.myNum, announcer.ready() {
                 onCrewReady?(num)
-                announcer.ready()
             }
         }
     }

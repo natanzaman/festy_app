@@ -56,6 +56,7 @@ Close range is unchanged: the GPS arrow (`App/NavViews.swift`) works from merged
 | 7 | festy | Bump to `0.2.0`; relay upload, roster sync (cloud + announce), config cache, my-location policy + flag | 4, 6 | commit; **hardware check B** (relay via a phone with service, offline roster) |
 | 8 | festy (2 chats) | Events: core merge/feed types, status fan-out, send/receive/relay, quick-message sheet, feed UI, chat gating | 7 | commit |
 | 9 | festy | Owner settings, QR show/scan fallback, key-conflict UI, acceptance doc, NI token spike | 8 | commit |
+| 10 | festy | **Done 2026-10-16.** Bump to `0.3.0` (lora Phase 4 + fable-40 Phase 1); MeshKit `SystemKeychainSecretStore`, `AtomicJSONFile` roster, `onReadyIfNeeded`, `crewSetupAdvice` hook, GPS-stamp seed rule | 9, lora `0.3.0` | commit |
 
 Phase 4 is the largest; if it overruns, split into 4a (dependency, runtime, pairing, key) and 4b (positions on the map, `-mockMesh`).
 
@@ -131,6 +132,12 @@ New files under `Sources/FestyCore/` (one `XCTestCase` per type in `Tests/FestyC
 - `Views/MeshSettingsView.swift` (owner only: enabled, chat, relay, premade subset → `store.setMeshConfig`), QR show/scan reusing the demo's `QRCodeImage` / `QRScannerView` / `InviteReveal` pattern (invite never printed or screenshotted; `NSCameraUsageDescription` exists), offline-join path (scan → `saveInvite`), conflict UI for `MeshKeyReconcile.conflict`.
 - Read-only DEBUG spike: archived `NIDiscoveryToken` size; if > ~150 bytes an over-mesh find request needs a design the spec forbids (no chunking) → record the number in `decisions`.
 - Docs: `festy_schema.md` final pass, `plan.md`, `CLAUDE.md`, new `docs/mesh-acceptance.md` (every hardware item UNVERIFIED until run).
+
+### Phase 10: festy bump to 0.3.0 (fable-40 Phase 1 follow-ups) — DONE 2026-10-16
+- Brief: `docs/briefs/mesh-0.3.0-bump.md`. `project.yml` → `exactVersion: 0.3.0` (tag commit `5e7085d`); `.receiptsRequeued` added to the ignored `DeliveryUpdate` cases.
+- `App/Mesh/Platform/KeychainSecretStore.swift` deleted for MeshKit's `SystemKeychainSecretStore`, same service `com.enzee.festy.mesh` and identical queries; `roster.json` through `AtomicJSONFile` (undecodable file quarantined, unreadable file left in place); `crewReadyAnnounced` replaced by `RosterAnnouncePolicy.onReadyIfNeeded` (`MeshAnnounceDriver.ready() -> Bool`, also requires an engine); `MeshWording` passes festy's crew-setup line through `FailureExplainer`'s `crewSetupAdvice`; `MeshSeedPolicy.isFresh`: a present GPS stamp decides alone (doc staleness line); `MockMeshWorld` keys `try?`.
+- Gate: `swift test` 260 tests 0 failures; Simulator build succeeded. UNVERIFIED: an existing invite/PIN still reads from the Keychain on a real phone; receipt `want_ack` (now on by default) under festival load (fallback `receiptWantAck = false`).
+- **Deferred follow-up (Natan, 2026-10-16): do it in the festy 0.4.0 adoption phase, which rewrites this code anyway.** Roster file overwrite after an unreadable launch (review finding 2, older than this phase). If festy launches in the background after a reboot and before the first unlock, `roster.json` cannot be read (data protection), the roster starts empty, and after the unlock the next roster change saves over the file. Lost: node→uid entries learned only from mesh announces (cloud `meshNodes` entries come back online). Effect: offline, that friend's mesh dot and events are unattributed until their next announce (24-36 min). Likelihood low; whether iOS relaunches festy in the background before the first unlock is UNVERIFIED. Fix (~30 lines + FestyCore test): a `rosterWritable` flag like `MeshRuntime.stateWritable`, false after a read error, so no save happens until a later read succeeds (or re-read before the first save). Code: `App/CrewModel+Mesh.swift` `loadRoster`/`saveRoster`.
 
 ## EventBody design (spec Draft 9)
 

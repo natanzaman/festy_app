@@ -1,17 +1,25 @@
 import Foundation
 import MeshKit
 
-/// MeshKit's `FailureExplainer` speaks for its demo app: British spelling, and advice naming the demo's screens ("join
-/// the crew and let the app configure the node"). This rewrites an explanation in festy's words (US English, festy's
-/// Mesh sheet and its buttons) with the same meaning. Text it doesn't know passes through unchanged, so a newer MeshKit
-/// line still shows, just in the demo's words. Every `FailureExplainer` explanation in `App/Mesh/` goes through here.
+/// MeshKit's `FailureExplainer` speaks for its demo app: British spelling, and advice naming the demo's screens. Its
+/// one hook, `crewSetupAdvice`, takes festy's "not set up for your crew" line; everything else (and `explain(report:)`
+/// and `bluetoothProblem`, which have no hook) is rewritten here in festy's words (US English, festy's Mesh sheet and
+/// its buttons) with the same meaning. Text it doesn't know passes through unchanged, so a newer MeshKit line still
+/// shows, just in the demo's words. Every `FailureExplainer` explanation in `App/Mesh/` goes through here.
 enum MeshWording {
     static func festy(_ e: Explanation) -> Explanation {
         Explanation(title: phrases(e.title), detail: phrases(e.detail),
                     advice: e.advice.compactMap { line in adviceLines[line] ?? phrases(line) })
     }
 
-    static func explain(_ error: Error) -> Explanation { festy(FailureExplainer.explain(error)) }
+    /// The advice line of the two `notConfiguredForCrew` errors, through MeshKit's hook.
+    static let crewSetupAdvice = "Set the node up in the Mesh sheet: Check node, then Apply"
+
+    /// MeshKit's wording (no festy-only errors to word, so no `appExplanation`), then the rewrite for the detail texts
+    /// and the other advice lines that still use the demo's words.
+    static func explain(_ error: Error) -> Explanation {
+        festy(FailureExplainer.explain(error, appExplanation: nil, crewSetupAdvice: crewSetupAdvice))
+    }
 
     static func explain(report: NodeConfigReport) -> Explanation? { FailureExplainer.explain(report: report).map(festy) }
 
@@ -19,7 +27,6 @@ enum MeshWording {
 
     /// Whole advice lines that name the demo's screens; nil drops a line the rewrite made redundant.
     private static let adviceLines: [String: String?] = [
-        "Join the crew and let the app configure the node": "Set the node up in the Mesh sheet: Check node, then Apply",
         "Configure the node for your crew again": "Set the node up again in the Mesh sheet: Check node, then Apply",
         "Configure the node for your crew again to switch the extra channel off":
             "Set the node up again in the Mesh sheet (Check node, then Apply) to switch the extra channel off",

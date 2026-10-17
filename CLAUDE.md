@@ -35,6 +35,7 @@ Simulator flags, the headless simctl recipe and real-phone diagnostics: `docs/si
 - A phase is done only when `swift test` passes, the app builds, and its checks pass. If a check can't run (needs a real phone), log it as UNVERIFIED. The user-level "Checking and fixing" rules apply for the rest.
 - Git: commit at phase end with explicit `git add <paths>` (never `.claude/`); push only when Natan says so in the chat.
 - Delegate implementation to the `implementer` agent and long builds to `waiter`; the orchestrator does not write Swift files itself.
+- Fix a bug where it lives (Natan, 2026-10-16): a bug in MeshKit's own behaviour, or one every host would have to work around, is fixed in lora's MeshKit and festy picks it up with the next pin bump; report it to the lora hub instead of working around it in festy. Festy fixes only what it owns (its files, UI, wording, storage policy).
 
 ## Real phones
 Signing team `PYGXCAN4B3`, bundle id `com.enzee.festy`. Diagnostics, device commands: `docs/simulator.md`.
