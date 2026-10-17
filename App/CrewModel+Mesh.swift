@@ -5,6 +5,9 @@ import FestyCore
 // The LoRa mesh in the crew model: config → runtime lifecycle, the cloud roster, and the three-way position merge.
 
 extension CrewModel {
+    /// The Keychain service of the crew invite and node PINs. MeshKit's `SystemKeychainSecretStore` makes the same
+    /// queries festy's own store did, so items saved under this service before MeshKit 0.3.0 still read. Never call
+    /// its `removeEverything()` on this service.
     static let keychainService = "com.enzee.festy.mesh"
 
     /// The runtime, the roster and the relay stream for this crew. The runtime is only built once the resolved config
@@ -212,7 +215,7 @@ extension CrewModel {
     }
 
     private static func realServices(_ storage: MeshStorage) -> MeshRuntime.Services {
-        MeshRuntime.Services(storage: storage, secrets: AppSecrets(store: KeychainSecretStore(service: keychainService)),
+        MeshRuntime.Services(storage: storage, secrets: AppSecrets(store: SystemKeychainSecretStore(service: keychainService)),
                              discovery: BLENodeDiscovery(), clock: SystemClock(), isSimulated: false)
     }
 
@@ -385,16 +388,28 @@ extension CrewModel {
 
     // MARK: Roster and config on disk
 
+    /// A file that does not decode is moved aside as `roster.json.corrupt-<ms>` (so it is kept, not silently
+    /// overwritten later) and the roster starts empty. A file that exists but cannot be read (a locked device) may be
+    /// fine later, so it is left in place; the roster also starts empty, and the next roster change still saves over it.
     private static func loadRoster(_ url: URL) -> MeshRoster {
-        guard let data = try? Data(contentsOf: url), let roster = try? JSONDecoder().decode(MeshRoster.self, from: data) else {
+        let file = AtomicJSONFile(url: url)
+        let data: Data?
+        do {
+            data = try file.read()
+        } catch {
+            NSLog("[Festy] mesh roster file unreadable, starting empty: %@", String(describing: error))
             return MeshRoster()
         }
-        return roster
+        guard let data else { return MeshRoster() }
+        if let roster = try? JSONDecoder().decode(MeshRoster.self, from: data) { return roster }
+        file.quarantine()
+        return MeshRoster()
     }
 
+    /// 0600, atomic, data protection until first unlock: `AtomicJSONFile` sets all three.
     private static func saveRoster(_ roster: MeshRoster, to url: URL) {
         guard let data = try? JSONEncoder().encode(roster) else { return }
-        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try? AtomicJSONFile(url: url).write(data)
     }
 
     private static func configKey(_ groupId: String) -> String { "meshConfig.\(groupId)" }

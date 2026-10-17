@@ -29,8 +29,6 @@ final class MeshContext {
     /// Since when the link has been down: set when a lost link starts to reconnect, cleared when ready again.
     var linkDownSinceMs: Int64?
     var lastReconnectAttempt = 1
-    /// `onCrewReady` fired for this handshake (once per connect, not on every status refresh).
-    var crewReadyAnnounced = false
 
     init(nodeID: String, displayName: String?, probe: ProbingTransport?, session: Session, executor: NodeConfigExecutor,
          firstHandshakePending: Bool) {
@@ -116,7 +114,7 @@ final class MeshRuntime {
     }
     /// Announces per `RosterAnnouncePolicy`; sends through whichever engine the current context has.
     @ObservationIgnored private(set) lazy var announcer = MeshAnnounceDriver(nowMs: { [clock] in clock.nowMs() }) { [weak self] uid, name in
-        guard let engine = await self?.context?.engine else { return nil }
+        guard let engine = self?.context?.engine else { return nil }
         return await engine.announce(uid: uid, displayName: name)
     }
     /// Which GPS publishes my position (set by `MyLocationDirector`); the status row shows it.
@@ -353,8 +351,7 @@ final class MeshRuntime {
     /// Takes the crew off the context: the engine and the guard stop (the engine saves its queue first) and the
     /// session stops acting for a crew. The link is not touched.
     func detachCrew(from ctx: MeshContext) async {
-        announcer.disconnect()
-        ctx.crewReadyAnnounced = false                   // a new crew on the live link announces when its match holds
+        announcer.disconnect()                           // a new crew on the live link announces when its match holds
         let engine = ctx.engine
         ctx.engine = nil
         for task in ctx.crewTasks { task.cancel() }

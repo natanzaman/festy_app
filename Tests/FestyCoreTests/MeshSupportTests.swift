@@ -43,6 +43,15 @@ final class MeshSeedPolicyTests: XCTestCase {
         // A node clock far ahead is not fresh either.
         XCTAssertFalse(MeshSeedPolicy.isFresh(fixTimeMs: now + 5 * minute, gpsTimestampMs: nil, nowMs: now))
     }
+
+    /// MeshKit's festy-integration doc (Location): judge by `gpsTimestampMs` when present. A fresh `fixTimeMs` may be
+    /// only the node's send time, so it must not rescue an old GPS fix.
+    func testAPresentGpsStampDecidesOverAFreshFixTime() {
+        XCTAssertFalse(MeshSeedPolicy.isFresh(fixTimeMs: now - minute, gpsTimestampMs: now - 2 * 3600_000, nowMs: now))
+        XCTAssertFalse(MeshSeedPolicy.isFresh(fixTimeMs: now - minute, gpsTimestampMs: now + 5 * minute, nowMs: now))
+        XCTAssertFalse(MeshSeedPolicy.accepts(isOwnNode: true, sessionReady: true, fixTimeMs: now - minute,
+                                              gpsTimestampMs: now - 2 * 3600_000, nowMs: now))
+    }
 }
 
 final class MeshAgeTests: XCTestCase {

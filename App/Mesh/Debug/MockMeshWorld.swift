@@ -52,11 +52,14 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
     static let nodeID = "5A000000-0000-4000-8000-00000000000A"
     static let nodeName = "Festy node (simulated)"
     static let demoPin = 246_810
-    /// Deterministic, so the key seeded as the crew's `meshKey` and the one on the node agree across launches.
-    static let demoKey = try! CrewKey(bytes: Data(repeating: 7, count: CrewKey.byteCount))
-    static let demoInvite = CrewInvite(crewKey: demoKey, crewName: "Demo crew")
+    /// Deterministic, so the key seeded as the crew's `meshKey` and the one on the node agree across launches. Optional
+    /// rather than `try!`: should MeshKit ever refuse these bytes, the mock run starts unpaired and keyless instead of
+    /// crashing at launch.
+    static let demoKey = try? CrewKey(bytes: Data(repeating: 7, count: CrewKey.byteCount))
+    static let demoInvite = demoKey.map { CrewInvite(crewKey: $0, crewName: "Demo crew") }
     /// A second fake key: the crew's key online under `-mockMeshConflict`, and `-mockMeshScan other`.
-    static let otherInvite = CrewInvite(crewKey: try! CrewKey(bytes: Data(repeating: 9, count: CrewKey.byteCount)), crewName: "Demo crew")
+    static let otherInvite = (try? CrewKey(bytes: Data(repeating: 9, count: CrewKey.byteCount)))
+        .map { CrewInvite(crewKey: $0, crewName: "Demo crew") }
     static let center = (lat: 37.7694, lng: -122.4862)
     /// The mock key service remembers its crew under its own key: a later real run on the same install must not find
     /// the demo crew's id there and throw away the real invite.
@@ -80,7 +83,11 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
     private var walk: Task<Void, Never>?
 
     init(configured: Bool, clock: MeshClock) {
-        node = SimulatedNode(scenario: configured ? .configured(Self.demoKey, blePin: Self.demoPin) : .factory, clock: clock)
+        if configured, let key = Self.demoKey {
+            node = SimulatedNode(scenario: .configured(key, blePin: Self.demoPin), clock: clock)
+        } else {
+            node = SimulatedNode(scenario: .factory, clock: clock)
+        }
         node.setFriends(Self.friends.map(\.node) + [Self.stranded.node])
         link = SimulatedLink(node: node)
     }
@@ -89,14 +96,14 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
     /// `-mockMeshUnpaired`, the node already paired (state file, PIN and invite in place) so the map is the first screen.
     static func makeServices(storage: MeshStorage) async -> (MeshRuntime.Services, MockMeshWorld) {
         let clock = SystemClock()
-        let unpaired = startsUnpaired
+        let unpaired = startsUnpaired || demoInvite == nil
         let world = MockMeshWorld(configured: !unpaired, clock: clock)
         let secrets = AppSecrets(store: InMemorySecretStore())
         // A conflict needs a key on this phone that differs from the cloud's, paired or not.
-        if !unpaired || forcesConflict { try? await secrets.saveInvite(demoInvite) }
-        if !unpaired {
+        if !unpaired || forcesConflict, let demoInvite { try? await secrets.saveInvite(demoInvite) }
+        if !unpaired, let demoInvite {
             try? await secrets.savePIN(demoPin, forNode: SimulatedNode.ownNodeNum)
-            let state = AppState(crewName: demoInvite.crewName, crewKeyId: demoKey.keyId, pairedPeripheralId: nodeID,
+            let state = AppState(crewName: demoInvite.crewName, crewKeyId: demoInvite.crewKey.keyId, pairedPeripheralId: nodeID,
                                  pairedNodeName: nodeName, pairedNodeNum: SimulatedNode.ownNodeNum, simulated: true)
             try? await FileAppStateStore(url: storage.appStateURL, clock: clock).save(state)
         }
@@ -115,7 +122,7 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
                                                                         fixTs: stale, online: false, lastSeen: stale))
         if startsOff { store.seedMeshConfig(groupId: groupId, MeshConfig(enabled: false)) }
         store.seedMeshNodes(groupId: groupId, Dictionary(uniqueKeysWithValues: friends.map { ($0.uid, MeshNodeEntry(nodeNum: $0.node.nodeNum, updatedAt: now)) }))
-        if let encoded = try? (forcesConflict ? otherInvite : demoInvite).encoded() {
+        if let invite = forcesConflict ? otherInvite : demoInvite, let encoded = try? invite.encoded() {
             Task { try? await store.setMeshKey(encoded, groupId: groupId) }
             // The invite in the (in-memory) secret store belongs to this crew.
             UserDefaults.standard.set(groupId, forKey: groupKey)

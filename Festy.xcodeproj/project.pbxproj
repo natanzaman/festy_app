@@ -47,7 +47,6 @@
 		8E23D442DDF7C56554B9CE00 /* AddToScheduleSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B458CAC4E8E2C2710BE319F /* AddToScheduleSheet.swift */; };
 		9117A8385E6C7C539524745C /* MeshTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4572051359644C67327FD7B /* MeshTypes.swift */; };
 		98C7BC3DC727EE9BBC392330 /* MockMeshWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = C975E114CC76A39C7DBABF4F /* MockMeshWorld.swift */; };
-		9A2A3B358BB9F96AB4BD470E /* KeychainSecretStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A531A09C192BD1A7AE9F6ED3 /* KeychainSecretStore.swift */; };
 		9F4E89B3C825A770B11AE99F /* LineupGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04B79DFED3561D8E86FA3368 /* LineupGridView.swift */; };
 		A21FA10EAE8BAD279F5B0CEF /* MeshWording.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77DA665185AB4A0E7CB801DD /* MeshWording.swift */; };
 		A38233F78A91F9D6D6A57C23 /* CrewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A197332951A310EBDEB7EFB3 /* CrewModel.swift */; };
@@ -107,7 +106,6 @@
 		A197332951A310EBDEB7EFB3 /* CrewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewModel.swift; sourceTree = "<group>"; };
 		A21D56F37E011393C743B148 /* MeshRuntime+Actions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MeshRuntime+Actions.swift"; sourceTree = "<group>"; };
 		A42D6D4266797DAD433E2BEE /* NavViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavViews.swift; sourceTree = "<group>"; };
-		A531A09C192BD1A7AE9F6ED3 /* KeychainSecretStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainSecretStore.swift; sourceTree = "<group>"; };
 		A8DC7C48EBF696D5F827DA18 /* SetCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetCardView.swift; sourceTree = "<group>"; };
 		ACF8F7B50D7FFC151F6F82CD /* NITokenSpike.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NITokenSpike.swift; sourceTree = "<group>"; };
 		AD7869E8CC8F80CD0ECAC950 /* QuickMessageSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickMessageSheet.swift; sourceTree = "<group>"; };
@@ -216,7 +214,6 @@
 		BCBEB6F3C7C7D946BC06CDDE /* Platform */ = {
 			isa = PBXGroup;
 			children = (
-				A531A09C192BD1A7AE9F6ED3 /* KeychainSecretStore.swift */,
 				D763F47EFA4EED6B8AA3671D /* MeshStorage.swift */,
 			);
 			path = Platform;
@@ -400,7 +397,6 @@
 				0E8A65480060AD4F2F872061 /* FestyMapView.swift in Sources */,
 				C70D93B3C63A6BFF96E14306 /* FirebaseLocationStore.swift in Sources */,
 				DC0CFEDEFB7E6DEEE526F515 /* HostedAnnotationView.swift in Sources */,
-				9A2A3B358BB9F96AB4BD470E /* KeychainSecretStore.swift in Sources */,
 				9F4E89B3C825A770B11AE99F /* LineupGridView.swift in Sources */,
 				E6B329F050BB7BB404892CF4 /* LocationManager.swift in Sources */,
 				7B16145AD3201AFC82C5060D /* MapController.swift in Sources */,
@@ -647,7 +643,7 @@
 			repositoryURL = "git@github.com:natanzaman/lora_project.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.2.0;
+				version = 0.3.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

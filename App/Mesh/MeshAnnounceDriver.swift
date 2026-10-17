@@ -27,9 +27,13 @@ final class MeshAnnounceDriver {
     func setKnownNodes(_ nodes: Set<UInt32>) { policy.knownNodes = nodes }
     func recordKnown(node: UInt32) { policy.recordKnown(node: node) }
 
-    /// The handshake completed and the crew match holds.
-    func ready() {
-        if policy.onReady(nowMs: nowMs()) { Task { await announce() } }
+    /// The session is ready and the crew match holds; called on every status refresh that sees it. True (announce sent,
+    /// periodic timer armed) only for the first call of a connection, false on repeats until `disconnect()`: the
+    /// runtime's once-per-connection signal for `onCrewReady`. A repeat leaves the timer and the tick loop alone.
+    @discardableResult
+    func ready() -> Bool {
+        guard policy.onReadyIfNeeded(nowMs: nowMs()) else { return false }
+        Task { await announce() }
         tick?.cancel()
         tick = Task { [weak self] in
             while !Task.isCancelled {
@@ -38,9 +42,11 @@ final class MeshAnnounceDriver {
                 if self.policy.onTick(nowMs: self.nowMs()) { await self.announce() }
             }
         }
+        return true
     }
 
-    /// The link left ready (or the crew / the runtime went): no periodic or pending announce survives it.
+    /// The link left ready (or the crew / the runtime went): no periodic or pending announce survives it, and the next
+    /// `ready()` counts as a new connection.
     func disconnect() {
         policy.onDisconnect()
         tick?.cancel(); tick = nil

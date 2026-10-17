@@ -21,9 +21,12 @@ public enum MeshFixAttribution {
 public enum MeshSeedPolicy {
     public static let maxAgeMs: Int64 = 10 * 60_000
 
+    /// MeshKit's festy-integration doc (Location): "judge staleness by `gpsTimestampMs` when present, else by
+    /// `fixTimeMs` (which may be only the node's send time) ... Never use `receivedAtMs` for staleness". So a present
+    /// GPS stamp decides alone: a fresh send time must not pass an old fix. Both 0/nil: age unknown, not fresh.
     public static func isFresh(fixTimeMs: Int64, gpsTimestampMs: Int64?, nowMs: Int64) -> Bool {
         let window = (nowMs - maxAgeMs)...(nowMs + MeshFixTime.futureToleranceMs)
-        if let gps = gpsTimestampMs, gps > 0, window.contains(gps) { return true }
+        if let gps = gpsTimestampMs, gps > 0 { return window.contains(gps) }
         return fixTimeMs > 0 && window.contains(fixTimeMs)
     }
 
