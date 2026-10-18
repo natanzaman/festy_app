@@ -125,7 +125,6 @@
 		E2BD5CC1EBE2B1102D258382 /* MeshSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshSettingsView.swift; sourceTree = "<group>"; };
 		E4572051359644C67327FD7B /* MeshTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshTypes.swift; sourceTree = "<group>"; };
 		E5C7AC1A6AE79CE872DA6F18 /* Festy.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Festy.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		E659B901F43E099EB1E3F226 /* festy_app */ = {isa = PBXFileReference; lastKnownFileType = folder; name = festy_app; path = .; sourceTree = SOURCE_ROOT; };
 		EC9A6F864BD595157D9BC4DC /* MeshKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshKeyService.swift; sourceTree = "<group>"; };
 		EF725339F34F3E660E01023E /* ScheduleHubView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleHubView.swift; sourceTree = "<group>"; };
 		EFF7A7AD0DCE7B3FA0FC0339 /* StickyScrollGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickyScrollGrid.swift; sourceTree = "<group>"; };
@@ -133,6 +132,7 @@
 		F3D10FA56864ED654F7E8E51 /* MapSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapSnapshot.swift; sourceTree = "<group>"; };
 		F5EEE822BA0FE65CD7D42E86 /* MeshAnnounceDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshAnnounceDriver.swift; sourceTree = "<group>"; };
 		F8D2AA2663095B9C2015633F /* MapController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapController.swift; sourceTree = "<group>"; };
+		FDFED2B3EAA968A08DE59EA2 /* festy-mesh-0-3-0-bump-69a89d */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "festy-mesh-0-3-0-bump-69a89d"; path = .; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -270,7 +270,7 @@
 		FA0D0AF053ED2C2C4D1E22CC /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				E659B901F43E099EB1E3F226 /* festy_app */,
+				FDFED2B3EAA968A08DE59EA2 /* festy-mesh-0-3-0-bump-69a89d */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -643,7 +643,7 @@
 			repositoryURL = "git@github.com:natanzaman/lora_project.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.3.0;
+				version = 0.5.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

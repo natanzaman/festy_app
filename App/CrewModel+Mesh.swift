@@ -216,7 +216,7 @@ extension CrewModel {
 
     private static func realServices(_ storage: MeshStorage) -> MeshRuntime.Services {
         MeshRuntime.Services(storage: storage, secrets: AppSecrets(store: SystemKeychainSecretStore(service: keychainService)),
-                             discovery: BLENodeDiscovery(), clock: SystemClock(), isSimulated: false)
+                             discovery: LazyBLENodeDiscovery(), clock: SystemClock(), isSimulated: false)
     }
 
     /// `remerge`: the mesh fixes leave the map (config turned off). False from `stopMesh`, which empties every source.

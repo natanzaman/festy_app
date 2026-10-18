@@ -10,7 +10,6 @@ import FestyCore
 final class MeshContext {
     let nodeID: String
     let displayName: String?
-    let probe: ProbingTransport?
     let session: Session
     let executor: NodeConfigExecutor
     /// nil while no crew key exists: nothing seals envelopes without the engine.
@@ -30,9 +29,8 @@ final class MeshContext {
     var linkDownSinceMs: Int64?
     var lastReconnectAttempt = 1
 
-    init(nodeID: String, displayName: String?, probe: ProbingTransport?, session: Session, executor: NodeConfigExecutor,
-         firstHandshakePending: Bool) {
-        self.nodeID = nodeID; self.displayName = displayName; self.probe = probe; self.session = session
+    init(nodeID: String, displayName: String?, session: Session, executor: NodeConfigExecutor, firstHandshakePending: Bool) {
+        self.nodeID = nodeID; self.displayName = displayName; self.session = session
         self.executor = executor; self.firstHandshakePending = firstHandshakePending
     }
 }
@@ -76,14 +74,18 @@ final class MeshRuntime {
     var hasCrewKey = false
 
     @ObservationIgnored let services: Services
-    @ObservationIgnored let stateStore: FileAppStateStore
+    /// Festy reads only the pairing keys of `app-state.json`, so MeshKit's pairing store owns that file.
+    @ObservationIgnored let stateStore: FilePairingStateStore
     /// One store for the runtime's reads and the executor's writes.
     @ObservationIgnored let markStore: FileNodeMarkStore
-    @ObservationIgnored var appState = AppState()
+    @ObservationIgnored var pairing = PairingState()
     /// False when the stored state could not be read or is from a newer app: never save over it.
     @ObservationIgnored var stateWritable = true
     @ObservationIgnored var invite: CrewInvite?
-    @ObservationIgnored var context: MeshContext?
+    /// Every change of identity reports the new session (or nil) through `onSessionChanged`.
+    @ObservationIgnored var context: MeshContext? {
+        didSet { if oldValue !== context { onSessionChanged?(context?.session) } }
+    }
     /// The node for which the "not configured" banner already offered Reconnect (once, before the node is blamed).
     @ObservationIgnored var reconnectOfferedFor: String?
     @ObservationIgnored private var started = false
@@ -106,6 +108,10 @@ final class MeshRuntime {
     @ObservationIgnored var onRosterAnnounce: ((UInt32, String, Int64) -> Void)?
     /// An event (status, premade message, sharing change) was heard: `MeshEvents` routes it to a member.
     @ObservationIgnored var onIncomingEvent: ((UInt32, IncomingEvent) -> Void)?
+    /// The node's session was made (a pair, or a reconnect at launch) or let go of (unpair, a failed pairing, `stop()`):
+    /// the location selector is single use and is rebuilt on it. Fired synchronously when `context` changes, so a new
+    /// session is reported before it starts and nil before the old one is stopped. Never start or stop the session.
+    @ObservationIgnored var onSessionChanged: ((Session?) -> Void)?
     /// The crew's chat level, set by `CrewModel` from the resolved config; shown on the status row only.
     var chatLevel: ChatLevel = .quick
     /// What my announces say (my uid and trimmed profile name); nil until `CrewModel` sets it, and then nothing is sent.
@@ -122,7 +128,7 @@ final class MeshRuntime {
 
     init(services: Services) {
         self.services = services
-        stateStore = FileAppStateStore(url: services.storage.appStateURL)
+        stateStore = FilePairingStateStore(url: services.storage.appStateURL, clock: services.clock)
         markStore = FileNodeMarkStore(url: services.storage.nodeMarksURL)
     }
 
@@ -136,7 +142,11 @@ final class MeshRuntime {
     /// Bluetooth off, not allowed or unsupported, in words; nil while it is fine or unknown.
     var bluetoothProblem: Explanation? { bluetoothState.flatMap(MeshWording.bluetoothProblem) }
 
-    var isPaired: Bool { appState.pairedPeripheralId != nil }
+    var isPaired: Bool { pairing.pairedPeripheralId != nil }
+
+    /// The current node's session (nil while unpaired or torn down), for the location selector. Only read from it:
+    /// starting and stopping belong to the runtime.
+    var currentSession: Session? { context?.session }
 
     /// The link is up on the crew channel and an engine exists: an event sent now goes on the air.
     var isCrewReady: Bool { link.isReady && crewMatch == true && context?.engine != nil }
@@ -155,7 +165,7 @@ final class MeshRuntime {
         await loadInvite()
         guard !stopped else { return }
         // Only a paired node touches the radio at launch; otherwise the first scan does (permission prompt then).
-        if let id = appState.pairedPeripheralId {
+        if let id = pairing.pairedPeripheralId {
             watchBluetooth()
             await resumePairing(id: id)
         }
@@ -163,14 +173,14 @@ final class MeshRuntime {
 
     private func loadState() async {
         do {
-            if let stored = try await stateStore.load() { appState = stored }
+            if let stored = try await stateStore.load() { pairing = stored }
         } catch {
             // Unreadable, or written by a newer app: run on defaults and leave the file alone.
             stateWritable = false
             report(error, id: "state.load", persistent: true)
         }
-        pairedNodeName = appState.pairedNodeName
-        pairedNodeNum = appState.pairedNodeNum
+        pairedNodeName = pairing.pairedNodeName
+        pairedNodeNum = pairing.pairedNodeNum
     }
 
     private func loadInvite() async {
@@ -178,12 +188,12 @@ final class MeshRuntime {
         hasCrewKey = invite != nil
         // The Keychain is the truth for "which crew"; the state file only mirrors its id. A different crew's queue must
         // not come back under the new one.
-        if let invite, appState.crewKeyId != invite.crewKey.keyId {
-            if let stale = CrewSwitch.staleKeyId(stored: appState.crewKeyId, inviteKeyId: invite.crewKey.keyId) {
+        if let invite, pairing.crewKeyId != invite.crewKey.keyId {
+            if let stale = CrewSwitch.staleKeyId(stored: pairing.crewKeyId, inviteKeyId: invite.crewKey.keyId) {
                 storage.remove(storage.deliveryURL(keyId: stale))
             }
-            appState.crewName = invite.crewName
-            appState.crewKeyId = invite.crewKey.keyId
+            pairing.crewName = invite.crewName
+            pairing.crewKeyId = invite.crewKey.keyId
             persistState()
         }
     }
@@ -192,11 +202,11 @@ final class MeshRuntime {
     func adoptInvite(_ newInvite: CrewInvite?) async {
         if newInvite?.crewKey.keyId == invite?.crewKey.keyId, (newInvite == nil) == (invite == nil) { return }
         if let ctx = context { await detachCrew(from: ctx) }
-        if let old = appState.crewKeyId, old != newInvite?.crewKey.keyId { storage.remove(storage.deliveryURL(keyId: old)) }
+        if let old = pairing.crewKeyId, old != newInvite?.crewKey.keyId { storage.remove(storage.deliveryURL(keyId: old)) }
         invite = newInvite
         hasCrewKey = newInvite != nil
-        appState.crewName = newInvite?.crewName
-        appState.crewKeyId = newInvite?.crewKey.keyId
+        pairing.crewName = newInvite?.crewName
+        pairing.crewKeyId = newInvite?.crewKey.keyId
         persistState()
         reconnectOfferedFor = nil
         await attachCurrentCrew()
@@ -220,7 +230,7 @@ final class MeshRuntime {
                                       advice: ["Forget the node and pair again"]))
             return
         }
-        await startContext(nodeID: id, name: appState.pairedNodeName, transport: transport, firstPairing: false)
+        await startContext(nodeID: id, name: pairing.pairedNodeName, transport: transport, firstPairing: false)
     }
 
     func pair(id: String, name: String?) async {
@@ -244,10 +254,10 @@ final class MeshRuntime {
             await stopContext(ctx)
         }
         reconnectOfferedFor = nil
-        let wasPaired = appState.pairedPeripheralId != nil
-        appState.pairedPeripheralId = nil
-        appState.pairedNodeName = nil
-        appState.pairedNodeNum = nil
+        let wasPaired = pairing.pairedPeripheralId != nil
+        pairing.pairedPeripheralId = nil
+        pairing.pairedNodeName = nil
+        pairing.pairedNodeNum = nil
         persistState()
         resetNodeDerivedState()
         link = .idle
@@ -267,10 +277,12 @@ final class MeshRuntime {
     /// new `pair()`) is abandoned before its session starts, or stopped right after if the teardown landed during it.
     func startContext(nodeID: String, name: String?, transport: MeshTransport, firstPairing: Bool) async {
         guard !stopped else { return }
-        let session = Session(transport: transport, clock: clock, config: SessionConfig(autoReconnect: true))
+        // The radio gets the phone's clock after every handshake (MeshKit location rule 17).
+        let session = Session(transport: transport, clock: clock, config: SessionConfig(autoReconnect: true),
+                              setsRadioClock: true)
         let executor = NodeConfigExecutor(session: session, clock: clock, markStore: markStore)
-        let ctx = MeshContext(nodeID: nodeID, displayName: name, probe: transport as? ProbingTransport, session: session,
-                              executor: executor, firstHandshakePending: firstPairing)
+        let ctx = MeshContext(nodeID: nodeID, displayName: name, session: session, executor: executor,
+                              firstHandshakePending: firstPairing)
         context = ctx
         link = .connecting
 
@@ -394,6 +406,8 @@ final class MeshRuntime {
         await ctx.executor.stopConnectGuard()
         await ctx.engine?.stop()
         await ctx.session.stop()
+        // A new context on the same node (an abandoned start) still uses it.
+        if context?.nodeID != ctx.nodeID { services.discovery.release(id: ctx.nodeID) }
     }
 
     /// Mirrors the phone's Bluetooth state. A simulated run has no radio to watch.
@@ -532,7 +546,7 @@ final class MeshRuntime {
 
     func persistState() {
         guard stateWritable else { return }
-        let snapshot = appState
+        let snapshot = pairing
         let store = stateStore
         let previous = saveTail
         saveTail = Task { [weak self] in

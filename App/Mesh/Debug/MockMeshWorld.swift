@@ -103,9 +103,10 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
         if !unpaired || forcesConflict, let demoInvite { try? await secrets.saveInvite(demoInvite) }
         if !unpaired, let demoInvite {
             try? await secrets.savePIN(demoPin, forNode: SimulatedNode.ownNodeNum)
-            let state = AppState(crewName: demoInvite.crewName, crewKeyId: demoInvite.crewKey.keyId, pairedPeripheralId: nodeID,
-                                 pairedNodeName: nodeName, pairedNodeNum: SimulatedNode.ownNodeNum, simulated: true)
-            try? await FileAppStateStore(url: storage.appStateURL, clock: clock).save(state)
+            let state = PairingState(crewName: demoInvite.crewName, crewKeyId: demoInvite.crewKey.keyId, pairedPeripheralId: nodeID,
+                                     pairedNodeName: nodeName, pairedNodeNum: SimulatedNode.ownNodeNum)
+            // The same store type the runtime reads with.
+            try? await FilePairingStateStore(url: storage.appStateURL, clock: clock).save(state)
         }
         return (MeshRuntime.Services(storage: storage, secrets: secrets, discovery: world, clock: clock, isSimulated: true), world)
     }
@@ -238,8 +239,11 @@ final class MockMeshWorld: NodeDiscovery, @unchecked Sendable {
         guard id == Self.nodeID else { return nil }
         // The simulation needs the crew to seal its friends' envelopes; a real node never has it.
         node.setCrew(crew)
-        return ProbingTransport(link.makeTransport())
+        return link.makeTransport()
     }
+
+    /// The link hands out a fresh transport per pairing and retires the old one itself.
+    func release(id: String) {}
 
     func crewChanged(id: String, crew: CrewKey?) { node.setCrew(crew) }
 

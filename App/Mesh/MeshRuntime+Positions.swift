@@ -36,7 +36,7 @@ extension MeshRuntime {
 
     /// Keeps the newest fix per node (by resolved time); returns whether anything changed.
     private func record(_ p: NodePosition, now: Int64) -> Bool {
-        let fix = MeshFix(nodeNum: p.nodeNum, lat: p.lat, lng: p.lng, altitudeM: p.altitudeM.map(Double.init),
+        let fix = MeshFix(nodeNum: p.nodeNum, lat: p.lat, lng: p.lng, altitudeM: p.altitudeM,
                           fixTimeMs: p.fixTimeMs, gpsTimestampMs: p.gpsTimestampMs, receivedAtMs: p.receivedAtMs > 0 ? p.receivedAtMs : now,
                           precisionBits: p.precisionBits)
         if let old = nodeFixes[p.nodeNum], old.resolvedTimeMs(nowMs: now) > fix.resolvedTimeMs(nowMs: now) { return false }
