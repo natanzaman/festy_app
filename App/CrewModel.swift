@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import CoreLocation
+import MeshKit
 import FestyCore
 
 /// Drives the app: sign-in, which crew I'm in, the crew's live locations, and my own fix.
@@ -106,6 +107,10 @@ final class CrewModel {
     @ObservationIgnored lazy var store: LocationStore = makeStore()
     @ObservationIgnored private let makeStore: () -> LocationStore
     private let locationManager = LocationManager()
+    /// The selector's phone source wants the phone's GPS (true with no selector: the phone always feeds then).
+    @ObservationIgnored private var phoneGPSWanted = true
+    /// Core Location is started only after sign-in; mode changes before that wait for it.
+    @ObservationIgnored private var locationStarted = false
     private var started = false
     private var crewTask: Task<Void, Never>?
     private var membersTask: Task<Void, Never>?
@@ -194,13 +199,22 @@ final class CrewModel {
     private func didSignIn(_ uid: String) async {
         myUid = uid
         // Location starts only after sign-in so the first fix is never lost to an unauthenticated write.
-        locationManager.onFix = { [weak self] fix in self?.publish(fix) }
+        locationManager.onFix = { [weak self] fix in
+            // A low-accuracy fix that only keeps the session alive while the node feeds is never my location.
+            guard let self, self.locationManager.mode.publishesFixes else { return }
+            self.publish(fix)
+            self.myLocationDirector?.phoneFix(fix)
+        }
         locationManager.onHeading = { [weak self] heading in self?.myHeading = heading }
         locationManager.setHeadingEnabled(true)
         locationManager.onAuthorizationChange = { [weak self] status in
-            self?.locationDenied = (status == .denied || status == .restricted)
+            let denied = status == .denied || status == .restricted
+            self?.locationDenied = denied
+            self?.myLocationDirector?.phoneDenied = denied
         }
         locationManager.start()
+        locationStarted = true
+        applyPhoneGPSMode()                                  // the node may already feed (the selector said so before sign-in)
         startHeartbeat()
         if let crew = await store.myCrew(uid: uid) {
             enter(crew)
@@ -327,7 +341,10 @@ final class CrewModel {
             for await snapshot in store.pins(groupId: crew.groupId) {
                 self.reconcileMovedPins(old: self.pins, new: snapshot)
                 self.pins = snapshot
-                if case .place(.pin(let id)) = self.navTarget, snapshot[id] == nil { self.navTarget = nil }   // the pin was deleted
+                if case .place(.pin(let id)) = self.navTarget, snapshot[id] == nil {   // the pin was deleted
+                    self.navTarget = nil
+                    self.navigationChanged()   // the selector's navigating input and the GPS rate follow
+                }
             }
         }
         intentsTask?.cancel()
@@ -450,6 +467,7 @@ final class CrewModel {
         isForeground = active
         DiagnosticsLog.write("app foreground=\(active) thermal=\(ProcessInfo.processInfo.thermalState.rawValue)")
         locationManager.setHeadingEnabled(active)
+        applyPhoneGPSMode()
         myLocationDirector?.navigatingInForeground = navigatingInForeground
         guard let gid = groupId else { return }
         Task { [store] in try? await store.setForeground(groupId: gid, foreground: active) }
@@ -779,24 +797,33 @@ final class CrewModel {
                      sharing: .live, foreground: isForeground, navTo: navTargetUid)
     }
 
-    /// My node's GPS as my location (`MyLocationDirector` chose the node): the same write as a phone fix, with the node's
-    /// coordinates, its true fix time and no accuracy (a node reports none), so `myLocation`, `checkArrival` and the
-    /// heartbeat (which then republishes the node's position, not the phone's last) all see it as a fix of mine.
-    func publishNodeFix(_ fix: MeshFix) {
-        let when = Date(timeIntervalSince1970: Double(fix.resolvedTimeMs(nowMs: Self.nowMs())) / 1000)
+    /// My node's GPS as my location (MeshKit's selector lets the node feed): the same write as a phone fix, with the
+    /// node's coordinates, its checked fix time and its "±" (MeshKit's coarse accuracy, else the estimate), so
+    /// `myLocation`, `checkArrival` and the heartbeat (which then republishes the node's position, not the phone's last)
+    /// all see it as a fix of mine.
+    func publishNodeFix(_ fix: LocationFix) {
+        let ms = fix.fixTimeMs > 0 ? fix.fixTimeMs : Self.nowMs()
         let location = CLLocation(coordinate: CLLocationCoordinate2D(latitude: fix.lat, longitude: fix.lng),
-                                  altitude: fix.altitudeM ?? 0, horizontalAccuracy: -1, verticalAccuracy: -1, timestamp: when)
+                                  altitude: fix.altitudeM ?? 0,
+                                  horizontalAccuracy: MeshAccuracy.forNodeFix(accuracyM: fix.accuracyM, precisionBits: fix.precisionBits),
+                                  verticalAccuracy: -1,
+                                  timestamp: Date(timeIntervalSince1970: Double(ms) / 1000))
         lastPublishMs = 0                                    // a node fix is rare enough to skip the moving throttle
         publish(location)
     }
 
-    /// `MyLocationDirector`'s answer: the phone's GPS runs only while it is the source.
-    func setLocationSource(_ source: MyLocationPolicy.Source) {
-        DiagnosticsLog.write("my location source=\(source.rawValue)")
-        switch source {
-        case .node: if locationManager.isRunning { locationManager.stop() }
-        case .phone: if !locationManager.isRunning { locationManager.start() }
-        }
+    /// The location selector's phone source: the phone's GPS feeds my location only while `on`.
+    func setPhoneGPS(_ on: Bool) {
+        phoneGPSWanted = on
+        applyPhoneGPSMode()
+    }
+
+    /// Core Location follows `PhoneGPSMode`: off while the node feeds on screen, kept alive at low accuracy while it
+    /// feeds in the background (a later switch back to the phone may then come from the background), full otherwise.
+    /// The background half is UNVERIFIED on hardware (check B). Nothing runs before sign-in.
+    private func applyPhoneGPSMode() {
+        guard locationStarted else { return }
+        locationManager.setMode(PhoneGPSMode.decide(phoneWanted: phoneGPSWanted, foreground: isForeground))
     }
 
     private func send(_ loc: LiveLocation) {

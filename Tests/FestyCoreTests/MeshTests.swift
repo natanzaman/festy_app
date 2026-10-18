@@ -30,6 +30,17 @@ final class MeshFixTimeTests: XCTestCase {
     func testMissingStampsUseArrivalTime() {
         XCTAssertEqual(MeshFixTime.resolve(fixTimeMs: 0, gpsTimestampMs: nil, receivedAtMs: received, nowMs: received), received)
     }
+
+    /// MeshKit's rule 10 time, taken at arrival, is the fix's time: an old GPS fix keeps its age, never "just now".
+    func testCheckedTimeWinsOverTheClamp() {
+        let old = received - 3 * 60 * minute
+        let fix = MeshFix(nodeNum: 1, lat: 1, lng: 2, fixTimeMs: received, gpsTimestampMs: old, receivedAtMs: received,
+                          checkedTimeMs: old)
+        XCTAssertEqual(fix.resolvedTimeMs(nowMs: received), old)
+        var unchecked = fix
+        unchecked.checkedTimeMs = nil
+        XCTAssertEqual(unchecked.resolvedTimeMs(nowMs: received), received)       // the old clamp: send time
+    }
 }
 
 final class MeshModelsCodableTests: XCTestCase {
@@ -56,6 +67,13 @@ final class MeshModelsCodableTests: XCTestCase {
         let old = #"{"nodeNum":1,"lat":1,"lng":2,"fixTimeMs":3,"receivedAtMs":5}"#
         let decoded = try JSONDecoder().decode(MeshFix.self, from: Data(old.utf8))
         XCTAssertEqual(decoded, MeshFix(nodeNum: 1, lat: 1, lng: 2, fixTimeMs: 3, receivedAtMs: 5))
+    }
+
+    func testMeshFixKeepsItsCheckedTime() throws {
+        let fix = MeshFix(nodeNum: 1, lat: 1, lng: 2, fixTimeMs: 3, receivedAtMs: 5, checkedTimeMs: 4)
+        try roundTrip(fix)
+        let old = #"{"nodeNum":1,"lat":1,"lng":2,"fixTimeMs":3,"receivedAtMs":5,"precisionBits":0}"#
+        XCTAssertNil(try JSONDecoder().decode(MeshFix.self, from: Data(old.utf8)).checkedTimeMs)
     }
 
     func testRelayedFixDecodesFromTheDatabaseShape() throws {
@@ -208,6 +226,19 @@ final class LocationMergeTests: XCTestCase {
         XCTAssertEqual(out["f"]?.source, .mesh)
         out = LocationMerge.merge(cloud: [:], relayed: ["f": relayed(at: t + 1)], mesh: ["f": meshFix(at: t)], myUid: me, nowMs: now)
         XCTAssertEqual(out["f"]?.source, .relayed)
+    }
+
+    /// Rule 15: an old crew position is shown with its real age, never hidden for it; only the 24 h cap drops it.
+    func testAnOldCheckedMeshFixKeepsItsAgeUntilTheCap() {
+        let threeHours = now - 3 * 60 * minute
+        let old = MeshFix(nodeNum: 7, lat: 3, lng: 4, fixTimeMs: now, gpsTimestampMs: threeHours, receivedAtMs: now,
+                          checkedTimeMs: threeHours)
+        let shown = LocationMerge.merge(cloud: [:], relayed: [:], mesh: ["f": old], myUid: me, nowMs: now)["f"]
+        XCTAssertEqual(shown?.source, .mesh)
+        XCTAssertEqual(shown?.fixTs, threeHours)
+        var expired = old
+        expired.checkedTimeMs = now - LocationMerge.maxAgeMs - minute
+        XCTAssertNil(LocationMerge.merge(cloud: [:], relayed: [:], mesh: ["f": expired], myUid: me, nowMs: now)["f"])
     }
 
     func testMeshAndRelayedResultsCarryNoPresence() {
@@ -383,46 +414,6 @@ final class RelayPolicyTests: XCTestCase {
         XCTAssertFalse(policy.shouldUpload(fix: fix(age: minute), uid: "f", cloud: paused, relayed: nil, lastUploadMs: nil, nowMs: now).upload)
         XCTAssertFalse(policy.shouldUpload(fix: fix(age: minute), uid: "f", cloud: nil, relayed: nil, lastUploadMs: now - 20_000, nowMs: now).upload)
         XCTAssertTrue(policy.shouldUpload(fix: fix(age: minute), uid: "f", cloud: nil, relayed: nil, lastUploadMs: now - 30_000, nowMs: now).upload)
-    }
-}
-
-final class MyLocationPolicyTests: XCTestCase {
-    private func ready(fixAge: Int64? = 10_000, connectedFor: Int64? = 5 * minute, navigating: Bool = false,
-                       lastSwitch: Int64? = nil, flag: Bool = true) -> MyLocationPolicy.Inputs {
-        MyLocationPolicy.Inputs(flagOn: flag, nodePaired: true, nodeConnected: true, crewMatch: true, nodeFixAgeMs: fixAge,
-                                connectedForMs: connectedFor, navigatingInForeground: navigating, lastSwitchAgoMs: lastSwitch)
-    }
-
-    func testPhoneToNodeNeedsEverythingAndAFreshFix() {
-        var policy = MyLocationPolicy()
-        XCTAssertEqual(policy.decide(ready(flag: false)), .phone)
-        XCTAssertEqual(policy.decide(ready(fixAge: nil, connectedFor: 5_000)), .phone)       // grace alone does not switch to the node
-        XCTAssertEqual(policy.decide(ready(fixAge: 6 * minute)), .phone)
-        XCTAssertEqual(policy.decide(ready(navigating: true)), .phone)
-        XCTAssertEqual(policy.decide(ready(lastSwitch: 30_000)), .phone)                    // switched 30 s ago: wait
-        XCTAssertEqual(policy.decide(ready(lastSwitch: 60_000)), .node)
-        var fresh = MyLocationPolicy()
-        XCTAssertEqual(fresh.decide(ready()), .node)                                        // never switched: no wait
-        var unpaired = MyLocationPolicy()
-        var inputs = ready(); inputs.crewMatch = false
-        XCTAssertEqual(unpaired.decide(inputs), .phone)
-    }
-
-    func testNodeToPhoneIsImmediate() {
-        var policy = MyLocationPolicy(current: .node)
-        XCTAssertEqual(policy.decide(ready(navigating: true, lastSwitch: 1_000)), .phone)
-        policy = MyLocationPolicy(current: .node)
-        XCTAssertEqual(policy.decide(ready(fixAge: 6 * minute, lastSwitch: 1_000)), .phone)
-        policy = MyLocationPolicy(current: .node)
-        var dropped = ready(); dropped.nodeConnected = false; dropped.connectedForMs = nil
-        XCTAssertEqual(policy.decide(dropped), .phone)
-    }
-
-    func testNodeKeepsThroughTheConnectGraceAndFreshFixes() {
-        var policy = MyLocationPolicy(current: .node)
-        XCTAssertEqual(policy.decide(ready(fixAge: nil, connectedFor: 10_000)), .node)      // just reconnected, no fix yet
-        XCTAssertEqual(policy.decide(ready(fixAge: 4 * minute, connectedFor: 10 * minute)), .node)
-        XCTAssertEqual(policy.decide(ready(fixAge: nil, connectedFor: 31_000)), .phone)     // grace over, still no fix
     }
 }
 
@@ -610,6 +601,28 @@ final class PresenceMeshTests: XCTestCase {
         XCTAssertEqual(MarkerState.of(relayed, nowMs: now), .faded)
         XCTAssertEqual(MarkerState.of(LiveLocation(lat: 1, lng: 1, fixTs: now - 11 * minute, online: false, source: .mesh), nowMs: now), .stale)
         XCTAssertEqual(MarkerState.of(LiveLocation(fixTs: now, online: false, source: .mesh), nowMs: now), .unknown)
+    }
+}
+
+final class LastSeenTests: XCTestCase {
+    let now: Int64 = 1_700_000_000_000
+
+    /// Mirrors MeshKit's `LocationPolicy.lastSeenAfterMs` (rule 15).
+    func testThresholdIsFifteenMinutes() {
+        XCTAssertEqual(LastSeen.afterMs, 15 * minute)
+    }
+
+    func testMeshAndRelayedFixesReadLastSeenAfterFifteenMinutes() {
+        for source in [FixSource.mesh, .relayed] {
+            XCTAssertFalse(LastSeen.applies(to: LiveLocation(lat: 1, lng: 1, fixTs: now - 15 * minute, online: false, source: source), nowMs: now))
+            XCTAssertTrue(LastSeen.applies(to: LiveLocation(lat: 1, lng: 1, fixTs: now - 15 * minute - 1, online: false, source: source), nowMs: now))
+        }
+    }
+
+    func testCloudPausedAndPositionlessEntriesNever() {
+        XCTAssertFalse(LastSeen.applies(to: LiveLocation(lat: 1, lng: 1, fixTs: now - 60 * minute, online: true), nowMs: now))
+        XCTAssertFalse(LastSeen.applies(to: LiveLocation(lat: 1, lng: 1, fixTs: now - 60 * minute, sharing: .paused, source: .mesh), nowMs: now))
+        XCTAssertFalse(LastSeen.applies(to: LiveLocation(fixTs: now - 60 * minute, online: false, source: .mesh), nowMs: now))
     }
 }
 

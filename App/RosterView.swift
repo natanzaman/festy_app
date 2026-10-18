@@ -50,8 +50,12 @@ struct RosterView: View {
         }
     }
 
-    /// "Live", "Paused · seen 3 min ago", … (also used on the user card).
+    /// "Live", "Paused · seen 3 min ago", … (also used on the user card). A mesh or relayed fix over 15 min old reads
+    /// "Last seen 14:05" (MeshKit rule 15): the marker stays, with its real time.
     static func statusText(_ state: MarkerState, _ loc: LiveLocation, nowMs: Int64) -> String {
+        if LastSeen.applies(to: loc, nowMs: nowMs), let fixTs = loc.fixTs {
+            return "Last seen " + MeshWording.lastSeenTime(atMs: fixTs)
+        }
         let seen = loc.lastSeen.map { ago(nowMs - $0) }
         switch state {
         case .live: return "Live"

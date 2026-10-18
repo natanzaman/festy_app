@@ -16,31 +16,6 @@ public enum MeshFixAttribution {
     }
 }
 
-/// Whether a position from the node's NodeDB dump is worth seeding. The dump arrives at the handshake, so its
-/// `receivedAtMs` says nothing about the fix's age: only the node's own stamps do, and both may be absent (0).
-public enum MeshSeedPolicy {
-    public static let maxAgeMs: Int64 = 10 * 60_000
-
-    /// MeshKit's festy-integration doc (Location): "judge staleness by `gpsTimestampMs` when present, else by
-    /// `fixTimeMs` (which may be only the node's send time) ... Never use `receivedAtMs` for staleness". So a present
-    /// GPS stamp decides alone: a fresh send time must not pass an old fix. Both 0/nil: age unknown, not fresh.
-    public static func isFresh(fixTimeMs: Int64, gpsTimestampMs: Int64?, nowMs: Int64) -> Bool {
-        let window = (nowMs - maxAgeMs)...(nowMs + MeshFixTime.futureToleranceMs)
-        if let gps = gpsTimestampMs, gps > 0 { return window.contains(gps) }
-        return fixTimeMs > 0 && window.contains(fixTimeMs)
-    }
-
-    /// Whether a position the session decoded is kept. Before the handshake completes every position comes from the
-    /// dump, so it must be fresh; afterwards a friend's position is a live packet and its arrival time is true. My own
-    /// node's dump entry, though, arrives on the same stream after `.ready` with no origin marker (lora note 18), so its
-    /// arrival time is the handshake's and an old fix would read "just now": for my own node the rule always applies.
-    /// Drop the `isOwnNode` case once lora note 18 marks dump positions.
-    public static func accepts(isOwnNode: Bool, sessionReady: Bool, fixTimeMs: Int64, gpsTimestampMs: Int64?, nowMs: Int64) -> Bool {
-        if sessionReady, !isOwnNode { return true }
-        return isFresh(fixTimeMs: fixTimeMs, gpsTimestampMs: gpsTimestampMs, nowMs: nowMs)
-    }
-}
-
 /// How far off a node's position may be, for the "±" of a mesh or relayed fix. A node reports no accuracy, so this is an
 /// estimate: the GPS error plus the cell a reduced position precision rounds into.
 public enum MeshAccuracy {
@@ -61,6 +36,63 @@ public enum MeshAccuracy {
         let rounding = cellFraction * cellM
         return (rounding * rounding + nodeGpsErrorM * nodeGpsErrorM).squareRoot()
     }
+
+    /// The "±" of my node's fix when it is published as my location: MeshKit's coarse accuracy when the fix carries
+    /// one (finite, not negative), else the estimate, never "unknown" (-1): friends then draw a circle that fits.
+    public static func forNodeFix(accuracyM: Double?, precisionBits: UInt32?) -> Double {
+        if let accuracyM, accuracyM.isFinite, accuracyM >= 0 { return accuracyM }
+        return estimate(precisionBits: precisionBits ?? 0)
+    }
+}
+
+/// The fields of a phone GPS fix as MeshKit's location selector reads them (`LocationFix`). FestyCore has neither
+/// CoreLocation nor MeshKit, so the app passes the raw values.
+public enum PhoneFixFields {
+    /// Core Location's negative accuracy means "invalid": nil, not a radius.
+    public static func accuracyM(horizontalAccuracy: Double) -> Double? {
+        horizontalAccuracy >= 0 && horizontalAccuracy.isFinite ? horizontalAccuracy : nil
+    }
+
+    /// The fix's own time; never 0 or below (MeshKit reads 0 as "no time"), so a missing stamp becomes now.
+    public static func fixTimeMs(timestampMs: Int64, nowMs: Int64) -> Int64 {
+        timestampMs > 0 ? timestampMs : max(1, nowMs)
+    }
+}
+
+/// How the phone's Core Location runs, from whether the phone feeds my location (the selector's phone source) and
+/// whether the app is on screen. While the node feeds in the background Core Location is kept at low accuracy instead
+/// of stopped: with When In Use, a start from the background is not guaranteed to deliver, so a full stop there
+/// could freeze my location once the node goes stale (review RV2-1). UNVERIFIED on hardware (check B).
+public enum PhoneGPSMode: String, Sendable, Codable, Equatable {
+    /// Core Location stopped (node feeds, app on screen: a start from the foreground always works).
+    case off
+    /// Running at kilometre accuracy only to keep the location session alive; its fixes are never my location.
+    case low
+    /// Best accuracy: the phone feeds my location.
+    case full
+
+    /// Distance filter for `.low`, metres: only the session matters, not the fixes.
+    public static let lowDistanceFilterM: Double = 3_000
+
+    public static func decide(phoneWanted: Bool, foreground: Bool) -> PhoneGPSMode {
+        if phoneWanted { return .full }
+        return foreground ? .off : .low
+    }
+
+    /// Whether a fix may be my location after low → full. `fullSinceMs` is when accuracy went back up (nil: no
+    /// window, e.g. launch or off → full); inside it, a fix stamped before the switch is a leftover from low mode
+    /// (queued, or Core Location's cached coarse fix) and is dropped. Accuracy is not judged: a fresh coarse fix
+    /// (indoors, Wi-Fi only) is still the phone's best position and must not starve the selector.
+    public static func accepts(fixTimestampMs: Int64, accuracyM: Double?, fullSinceMs: Int64?) -> Bool {
+        guard let fullSinceMs else { return true }
+        return fixTimestampMs >= fullSinceMs
+    }
+
+    /// Only the phone feeding (full accuracy) publishes: two GPS never feed my location at once.
+    public var publishesFixes: Bool { self == .full }
+
+    /// Whether Core Location's updates are on.
+    public var updating: Bool { self != .off }
 }
 
 /// Keeps only crew members' entries. Relayed and mesh-attributed positions and statuses can name a uid that is not (or
@@ -127,10 +159,10 @@ enum MeshNameTrim {
     }
 }
 
-/// The status row's line about which GPS publishes my position.
+/// The status row's line about which GPS publishes my position (MeshKit's selector decides; `node` while the radio feeds).
 public enum MyLocationSourceText {
-    public static func line(_ source: MyLocationPolicy.Source) -> String {
-        "Location: \(source.rawValue)"
+    public static func line(node: Bool) -> String {
+        "Location: " + (node ? "node" : "phone")
     }
 }
 
@@ -148,5 +180,16 @@ public enum MeshRosterSync {
             roster.apply(uid: uid, nodeNum: entry.nodeNum, at: entry.updatedAt, source: .cloud)
         }
         return roster != before
+    }
+}
+
+/// Which node position becomes the stored fix for a node.
+public enum MeshFixRecording {
+    /// A position MeshKit cannot date (`checkedMs` nil) is never recorded as fresh; otherwise the newest checked time
+    /// wins, a tie going to the newer arrival.
+    public static func shouldReplace(old: MeshFix?, checkedMs: Int64?, nowMs: Int64) -> Bool {
+        guard let checkedMs else { return false }
+        guard let old else { return true }
+        return old.resolvedTimeMs(nowMs: nowMs) <= checkedMs
     }
 }

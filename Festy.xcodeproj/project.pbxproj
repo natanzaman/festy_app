@@ -16,6 +16,7 @@
 		1B45D511B04552337C1D64EB /* MeshRuntime+Positions.swift in Sources */ = {isa = PBXBuildFile; fileRef = B83A22C0A7B881517AE15930 /* MeshRuntime+Positions.swift */; };
 		2127F8AA8AD5E507CFE1EFE0 /* FestyCore in Frameworks */ = {isa = PBXBuildFile; productRef = BEE0EED0F49E77300A46E8C1 /* FestyCore */; };
 		2706A669303BFF60ECD51A36 /* CrewFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 840C56C622A75A1A5A3900C1 /* CrewFeedView.swift */; };
+		27E1FEA377994381D90F4497 /* PhoneLocationAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F3E72C9FF59C5F734083C86 /* PhoneLocationAdapter.swift */; };
 		2ACD926311F54ECB71271AB6 /* UserCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9839352EABA38942E994F752 /* UserCardView.swift */; };
 		2B6651530DB55FA2020021C7 /* FestyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4E81C58F87D7155CA638941 /* FestyApp.swift */; };
 		2C78BBD316E392C5872808C2 /* MeshSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2BD5CC1EBE2B1102D258382 /* MeshSettingsView.swift */; };
@@ -103,6 +104,7 @@
 		8B458CAC4E8E2C2710BE319F /* AddToScheduleSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToScheduleSheet.swift; sourceTree = "<group>"; };
 		94071A1D0C59DB8D3F3D821A /* DayColumnsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayColumnsView.swift; sourceTree = "<group>"; };
 		9839352EABA38942E994F752 /* UserCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserCardView.swift; sourceTree = "<group>"; };
+		9F3E72C9FF59C5F734083C86 /* PhoneLocationAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLocationAdapter.swift; sourceTree = "<group>"; };
 		A197332951A310EBDEB7EFB3 /* CrewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewModel.swift; sourceTree = "<group>"; };
 		A21D56F37E011393C743B148 /* MeshRuntime+Actions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MeshRuntime+Actions.swift"; sourceTree = "<group>"; };
 		A42D6D4266797DAD433E2BEE /* NavViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavViews.swift; sourceTree = "<group>"; };
@@ -125,7 +127,6 @@
 		E2BD5CC1EBE2B1102D258382 /* MeshSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshSettingsView.swift; sourceTree = "<group>"; };
 		E4572051359644C67327FD7B /* MeshTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshTypes.swift; sourceTree = "<group>"; };
 		E5C7AC1A6AE79CE872DA6F18 /* Festy.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Festy.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		E659B901F43E099EB1E3F226 /* festy_app */ = {isa = PBXFileReference; lastKnownFileType = folder; name = festy_app; path = .; sourceTree = SOURCE_ROOT; };
 		EC9A6F864BD595157D9BC4DC /* MeshKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshKeyService.swift; sourceTree = "<group>"; };
 		EF725339F34F3E660E01023E /* ScheduleHubView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleHubView.swift; sourceTree = "<group>"; };
 		EFF7A7AD0DCE7B3FA0FC0339 /* StickyScrollGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickyScrollGrid.swift; sourceTree = "<group>"; };
@@ -133,6 +134,7 @@
 		F3D10FA56864ED654F7E8E51 /* MapSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapSnapshot.swift; sourceTree = "<group>"; };
 		F5EEE822BA0FE65CD7D42E86 /* MeshAnnounceDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshAnnounceDriver.swift; sourceTree = "<group>"; };
 		F8D2AA2663095B9C2015633F /* MapController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapController.swift; sourceTree = "<group>"; };
+		FDFED2B3EAA968A08DE59EA2 /* festy-mesh-0-3-0-bump-69a89d */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "festy-mesh-0-3-0-bump-69a89d"; path = .; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -270,7 +272,7 @@
 		FA0D0AF053ED2C2C4D1E22CC /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				E659B901F43E099EB1E3F226 /* festy_app */,
+				FDFED2B3EAA968A08DE59EA2 /* festy-mesh-0-3-0-bump-69a89d */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -290,6 +292,7 @@
 				77DA665185AB4A0E7CB801DD /* MeshWording.swift */,
 				E0915F698F13B4D3526EB1FC /* MyLocationDirector.swift */,
 				CAD6FBB8D6146C2E61762D8E /* NodeDiscovery.swift */,
+				9F3E72C9FF59C5F734083C86 /* PhoneLocationAdapter.swift */,
 				0C56FF2ACC2DCAF8DD170C65 /* Debug */,
 				BCBEB6F3C7C7D946BC06CDDE /* Platform */,
 				9DAB05DAE3C16DE32592E897 /* Views */,
@@ -425,6 +428,7 @@
 				A3D4AC3FDC3F738B9B4AC9D9 /* NodeDiscovery.swift in Sources */,
 				7739D3D21DD7020AB7B0D860 /* NodeSetupView.swift in Sources */,
 				ED02A52F02EC768F36189CE4 /* OnboardingView.swift in Sources */,
+				27E1FEA377994381D90F4497 /* PhoneLocationAdapter.swift in Sources */,
 				0BC4FA8DD6227B81F0A359F7 /* PinViews.swift in Sources */,
 				45938589D2D47158EF26AF9B /* PlaceLabel.swift in Sources */,
 				7C6F08F636B4B34BB9BEB6D0 /* PreciseFinder.swift in Sources */,
@@ -643,7 +647,7 @@
 			repositoryURL = "git@github.com:natanzaman/lora_project.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.3.0;
+				version = 0.5.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

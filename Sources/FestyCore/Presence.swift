@@ -23,3 +23,15 @@ public enum MarkerState: Equatable, Sendable {
         return .stale
     }
 }
+
+/// When a friend's position reads "last seen <time>" (MeshKit location rule 15): a mesh or relayed fix older than
+/// MeshKit's `LocationPolicy.lastSeenAfterMs`, mirrored here because FestyCore cannot import MeshKit. Never hidden for
+/// it; `LocationMerge.maxAgeMs` is the only cap. A cloud entry has its own presence (`MarkerState`), so it never applies.
+public enum LastSeen {
+    public static let afterMs: Int64 = 15 * 60_000
+
+    public static func applies(to loc: LiveLocation, nowMs: Int64) -> Bool {
+        guard loc.source != .cloud, loc.sharing != .paused, let fixTs = loc.fixTs, loc.coordinate != nil else { return false }
+        return nowMs - fixTs > afterMs
+    }
+}

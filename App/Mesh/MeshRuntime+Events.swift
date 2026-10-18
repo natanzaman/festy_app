@@ -34,12 +34,12 @@ extension MeshRuntime {
             ctx.myNum = summary.nodeNum
             if ctx.firstHandshakePending {
                 ctx.firstHandshakePending = false
-                appState.pairedPeripheralId = ctx.nodeID
-                appState.pairedNodeName = ctx.displayName
+                pairing.pairedPeripheralId = ctx.nodeID
+                pairing.pairedNodeName = ctx.displayName
             }
-            if appState.pairedNodeNum != summary.nodeNum { appState.pairedNodeNum = summary.nodeNum }
+            if pairing.pairedNodeNum != summary.nodeNum { pairing.pairedNodeNum = summary.nodeNum }
             persistState()
-            pairedNodeName = appState.pairedNodeName
+            pairedNodeName = pairing.pairedNodeName
             pairedNodeNum = summary.nodeNum
             publishLink(ctx)
             await seedPositions(ctx)
@@ -65,16 +65,20 @@ extension MeshRuntime {
     }
 
     func failPairing(_ ctx: MeshContext) async {
-        let explanation = failureExplanation(ctx)
+        let explanation = await failureExplanation(ctx)
+        // The context may have been let go of (unpair, a new pair, `stop()`) while the session was asked.
+        guard context === ctx else { return }
         context = nil
         await stopContext(ctx)
+        // A new `pair()` during the await owns the state now.
+        guard context == nil else { return }
         resetNodeDerivedState()
         link = .error(explanation)
     }
 
     /// Why the last connect did not work, in words (a node used over USB refuses pairing).
-    func failureExplanation(_ ctx: MeshContext) -> Explanation {
-        if let error = ctx.probe?.lastConnectError { return MeshWording.explain(error) }
+    func failureExplanation(_ ctx: MeshContext) async -> Explanation {
+        if let error = await ctx.session.lastConnectError() { return MeshWording.explain(error) }
         if ctx.lastLog?.hasPrefix("handshake timed out") == true {
             return MeshWording.festy(Explanation(title: "The node did not answer", detail: "The node connected but did not send its settings in time.",
                                                  advice: ["Check the node is switched on and in range", FailureExplainer.pairingAdvice]))
@@ -134,9 +138,9 @@ extension MeshRuntime {
         case .roster(let fromNode, let announce):
             announcer.recordKnown(node: fromNode)
             onRosterAnnounce?(fromNode, announce.uid, announce.sentAtMs)
-        case .incomingEvent(let incoming):
+        case .record(.incomingEvent(let incoming)):
             onIncomingEvent?(incoming.fromNode, incoming)
-        case .outbound, .outboundEvent, .incomingText, .dropped, .receiptsSent, .receiptsReceived, .receiptsRequeued:
+        case .record(.outbound), .record(.incomingText), .dropped, .receiptsSent, .receiptsReceived, .receiptsRequeued:
             break
         }
     }

@@ -7,7 +7,7 @@ extension MeshRuntime {
     // MARK: PIN
 
     /// The paired node's number, the key of its PIN in the Keychain.
-    private var pinNode: UInt32? { appState.pairedNodeNum }
+    private var pinNode: UInt32? { pairing.pairedNodeNum }
 
     func refreshPinState() async {
         guard let node = pinNode else { pinSaved = false; return }

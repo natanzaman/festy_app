@@ -1,4 +1,5 @@
 import CoreLocation
+import FestyCore
 
 /// Core Location wrapper: best accuracy, 5 m distance filter (schema starting values).
 /// Uses When In Use plus the location background mode: a crew that started sharing while the app was open
@@ -20,11 +21,17 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
         manager.showsBackgroundLocationIndicator = true
     }
 
-    /// Whether the phone's GPS is on (false while the paired node stands in for it).
-    private(set) var isRunning = false
+    /// How Core Location runs (`PhoneGPSMode`): `.low` keeps the session alive in the background while the node feeds.
+    private(set) var mode: PhoneGPSMode = .off
+    /// Set when the mode goes low → full, cleared by the first fix after it: fixes stamped earlier are low mode's.
+    private var fullSinceMs: Int64?
+    private var highRate = false
 
+    /// Full accuracy, asking for permission: the first start after sign-in, and any switch from off.
     func start() {
-        isRunning = true
+        mode = .full
+        fullSinceMs = nil
+        applyAccuracy()
         manager.requestWhenInUseAuthorization()
         manager.startUpdatingLocation()
         onAuthorizationChange?(manager.authorizationStatus)
@@ -32,13 +39,44 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
 
     /// Stops position updates (heading is untouched: the compass is the phone's either way).
     func stop() {
-        isRunning = false
+        mode = .off
+        fullSinceMs = nil
         manager.stopUpdatingLocation()
+    }
+
+    /// Moves to `new`. Low ↔ full only changes accuracy and the filter, so Core Location's session is never broken
+    /// in the background. Starting `.low` from `.off` happens as the app goes to the background; whether a start at
+    /// exactly that moment holds the session is UNVERIFIED on hardware (check B).
+    func setMode(_ new: PhoneGPSMode) {
+        guard new != mode else { return }
+        switch new {
+        case .off:
+            stop()
+        case .full where mode == .off:
+            start()
+        case .full, .low:
+            let wasOff = mode == .off
+            fullSinceMs = new == .full ? Int64(Date().timeIntervalSince1970 * 1000) : nil
+            mode = new
+            applyAccuracy()
+            if wasOff { manager.startUpdatingLocation() }
+        }
     }
 
     /// While someone is navigating to or from this phone, updates every second or two beat saving battery.
     func setHighRate(_ on: Bool) {
-        manager.distanceFilter = on ? kCLDistanceFilterNone : 5
+        highRate = on
+        applyAccuracy()
+    }
+
+    private func applyAccuracy() {
+        if mode == .low {
+            manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
+            manager.distanceFilter = PhoneGPSMode.lowDistanceFilterM
+        } else {
+            manager.desiredAccuracy = kCLLocationAccuracyBest
+            manager.distanceFilter = highRate ? kCLDistanceFilterNone : 5
+        }
     }
 
     /// Compass heading is only needed while the app is on screen, so it is switched off in the background to save battery.
@@ -60,12 +98,17 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
     func locationManagerShouldDisplayHeadingCalibration(_ manager: CLLocationManager) -> Bool { true }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        if let last = locations.last { onFix?(last) }
+        guard let last = locations.last else { return }
+        let stampMs = Int64(last.timestamp.timeIntervalSince1970 * 1000)
+        let accuracyM = last.horizontalAccuracy >= 0 ? last.horizontalAccuracy : nil
+        guard PhoneGPSMode.accepts(fixTimestampMs: stampMs, accuracyM: accuracyM, fullSinceMs: fullSinceMs) else { return }
+        if mode == .full { fullSinceMs = nil }
+        onFix?(last)
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         onAuthorizationChange?(manager.authorizationStatus)
-        if isRunning, manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
+        if mode.updating, manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
             manager.startUpdatingLocation()
         }
     }

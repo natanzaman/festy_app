@@ -54,8 +54,8 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
     func signOut(groupId: String?) async throws {
         if let uid = auth.currentUser?.uid, let groupId {
             let ref = db.reference(withPath: "live/\(groupId)/\(uid)")
-            try? await ref.updateChildValues(["online": false, "lastSeen": ServerValue.timestamp()])
-            try? await ref.cancelDisconnectOperations()
+            _ = try? await ref.updateChildValues(["online": false, "lastSeen": ServerValue.timestamp()])
+            _ = try? await ref.cancelDisconnectOperations()
         }
         try auth.signOut()
     }
@@ -176,7 +176,7 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
         guard let uid = auth.currentUser?.uid else { throw CrewError.notSignedIn }
         // Only when an entry exists; a child update on a missing node would create one the rules reject.
         let ref = db.reference(withPath: "live/\(groupId)/\(uid)")
-        ref.updateChildValues(["foreground": foreground]) { _, _ in }      // fire-and-forget: it may run as the app goes to the background
+        Self.updateWithoutWaiting(ref, ["foreground": foreground])         // fire-and-forget: it may run as the app goes to the background
     }
 
     func publish(_ location: LiveLocation, groupId: String) async throws {
@@ -234,6 +234,15 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
         }
     }
 
+    /// A child update that does not wait for the server. Synchronous on purpose: called from an async method, the
+    /// completion form would draw "consider using asynchronous alternative", and the async form would wait.
+    private static func updateWithoutWaiting(_ ref: DatabaseReference, _ values: [AnyHashable: Any],
+                                             onError: @escaping (Error) -> Void = { _ in }) {
+        ref.updateChildValues(values) { error, _ in
+            if let error { onError(error) }
+        }
+    }
+
     func pins(groupId: String) -> AsyncStream<[String: Pin]> {
         AsyncStream { continuation in
             let ref = db.reference(withPath: "pins/\(groupId)")
@@ -273,8 +282,7 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
             "icon": pin.icon ?? NSNull(),
             "meetAt": pin.meetAt ?? NSNull(),
         ]
-        db.reference(withPath: "pins/\(groupId)/\(pinId)").updateChildValues(fields) { error, _ in
-            guard let error else { return }
+        Self.updateWithoutWaiting(db.reference(withPath: "pins/\(groupId)/\(pinId)"), fields) { error in
             NSLog("[Festy] pin update failed: %@", error.localizedDescription)
             NotificationCenter.default.post(name: .festyWriteFailed, object: error)
         }
@@ -466,7 +474,7 @@ final class FirebaseLocationStore: LocationStore, @unchecked Sendable {
     func createFind(groupId: String, targetUid: String, fromToken: String) async throws {
         guard let uid = auth.currentUser?.uid else { throw CrewError.notSignedIn }
         let node = db.reference(withPath: "finds/\(groupId)/\(targetUid)")
-        try? await node.removeValue()                              // clears one of mine left over; someone else's stays and blocks us
+        _ = try? await node.removeValue()                          // clears one of mine left over; someone else's stays and blocks us
         try await node.setValue(["from": uid, "status": FindStatus.requested.rawValue,
                                  "fromToken": fromToken, "updatedAt": ServerValue.timestamp()] as [String: Any])
     }

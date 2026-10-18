@@ -12,6 +12,14 @@ enum MeshWording {
                     advice: e.advice.compactMap { line in adviceLines[line] ?? phrases(line) })
     }
 
+    /// The <time> of "last seen <time>", for a position older than MeshKit's `lastSeenAfterMs` (rule 15): "14:05", or
+    /// with its date when it is not from today.
+    static func lastSeenTime(atMs ms: Int64) -> String {
+        let date = Date(timeIntervalSince1970: Double(ms) / 1000)
+        let day: Date.FormatStyle.DateStyle = Calendar.current.isDateInToday(date) ? .omitted : .abbreviated
+        return date.formatted(date: day, time: .shortened)
+    }
+
     /// The advice line of the two `notConfiguredForCrew` errors, through MeshKit's hook.
     static let crewSetupAdvice = "Set the node up in the Mesh sheet: Check node, then Apply"
 
