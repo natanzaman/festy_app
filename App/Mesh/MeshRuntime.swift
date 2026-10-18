@@ -36,7 +36,8 @@ final class MeshContext {
 }
 
 /// The LoRa node for this phone: pairing, setup and the positions it hears. A slim port of the MeshKit demo's
-/// `MeshRuntime` (no diagnostics log, texts, SOS or field tests). Owned by `CrewModel` while a crew's mesh is enabled.
+/// `MeshRuntime` (no texts, SOS or field tests; instead of the demo's diagnostics log, festy writes its own short,
+/// secret-free `mesh` lines to `DiagnosticsLog`). Owned by `CrewModel` while a crew's mesh is enabled.
 ///
 /// Isolation: `@MainActor`; everything it calls is an actor or async, so nothing blocks the UI.
 /// Secrets: the crew invite is in the Keychain and in `invite` (never exposed to a view); a PIN is read from the
@@ -221,7 +222,10 @@ final class MeshRuntime {
     func resumePairing(id: String) async {
         link = .connecting
         let transport: MeshTransport?
-        if let restored = await services.discovery.restoredTransport(matching: id) {
+        let restoreStartMs = clock.nowMs()
+        let restored = await services.discovery.restoredTransport(matching: id)
+        DiagnosticsLog.write(MeshDiagnostics.restoreLine(adopted: restored != nil, waitedMs: clock.nowMs() - restoreStartMs))
+        if let restored {
             transport = restored
         } else {
             transport = services.discovery.transport(for: id, crew: invite?.crewKey, firstPairing: false)

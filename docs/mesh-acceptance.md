@@ -8,8 +8,8 @@ Hardware: two (C: three) iPhones with festy from the same build, two T1000-E (or
 
 | # | Steps | Expected | Status |
 |---|---|---|---|
-| A1 | Phone 1 (owner) creates the crew, opens Mesh, pairs node 1 (iOS asks for the BLE PIN), sets it up. | `groups/$gid/meshKey` created once; Keychain holds the same invite; status row "crew channel". | UNVERIFIED |
-| A2 | Phone 2 joins the crew with the join code, opens Mesh, pairs and sets up node 2. | Phone 2 adopts the cloud key (no conflict section); `meshNodes/$gid/<uid>` written for both. | UNVERIFIED |
+| A1 | Phone 1 (owner) creates the crew, opens Mesh, pairs node 1 (iOS asks for the BLE PIN), sets it up. | `groups/$gid/meshKey` created once; Keychain holds the same invite; status row "crew channel". | PASS 2026-10-18, Jewsy (iPhone 16 Pro, `d2b972f`), node A: existing crew, pair (iOS bond kept from Meshtastic, no PIN asked), setup Done, status "connected · crew channel · fix 40s ago · Location: phone · Chat: quick". Key in Firebase/Keychain not inspected (secret); inferred from "crew channel". |
+| A2 | Phone 2 joins the crew with the join code, opens Mesh, pairs and sets up node 2. | Phone 2 adopts the cloud key (no conflict section); `meshNodes/$gid/<uid>` written for both. | PASS (old build) 2026-10-18, Otters (iPhone 13) on festy `214e9e9` (MeshKit 0.3.0, set up for F8), node B: joined with the code, no conflict section, setup Done, "crew channel"; both maps show each other. `meshNodes/` not inspected. |
 | A3 | Phone 2 goes out of mobile data (flight mode + Bluetooth on) and walks 300 m+. | Phone 1 shows phone 2's dot "via mesh" from node 2's GPS, attributed through the cloud roster. | UNVERIFIED |
 | A4 | Lock phone 1 for 5 min, then open it. | Mesh fixes kept arriving in the background (feed of positions not stalled at the lock time). | UNVERIFIED |
 | A5 | Phone 1 in flight mode (Bluetooth on), node 1 on; force-quit festy, wait for iOS to relaunch it in the background (or reboot the phone and do not open festy). | Known gap: Bluetooth state restoration first needs the crew from Firebase (`store.myCrew(uid:)`), so with no network the restored link is not adopted until festy is opened with signal. Record what actually happens. | UNVERIFIED |
@@ -49,6 +49,22 @@ Hardware: two (C: three) iPhones with festy from the same build, two T1000-E (or
 
 Simulator reading (iPhone 16 simulator, 2026-10-14, `-mock -mockCrew -mockMesh -niTokenSpike`): `NI token spike: archived discoveryToken is 297 bytes`. The simulator reports Nearby Interaction as supported and hands out a token, so this is a real archive but not a device's; confirm with E1. At 297 bytes it is over the ~150-byte budget in the plan and over the 212-byte envelope cap, so an over-mesh find request cannot carry the archived token in one envelope; the spec forbids chunking, so it needs another design (decision for the lora `decisions.md`).
 
+## F: MeshKit 0.5.0 (location policy, radio clock, reconnect)
+
+Run on festy main `d2b972f` (MeshKit 0.5.0) and later. Nodes: A, B (SenseCAP T1000-E), R (LILYGO T-Echo Plus), layout crew-only (`~/lora_project/docs/hardware.md`).
+
+| # | Steps | Expected | Status |
+|---|---|---|---|
+| F1 | Radio clock: a node with no GPS time (indoors, fresh boot) connects to a phone. | festy writes `set_time_only`; the firmware accepts it without a passkey, inside the open edit transaction, and leaves it alone when it already has GPS time. | UNVERIFIED |
+| F2 | Own-position stamps: node with a GPS lock, then moved indoors until it loses lock. | Position packets carry the GPS time; after lock is lost the old stamp is kept and the crew marker ages ("last seen") instead of looking live. Record whether stamps are always GPS time (decides whether rule 10 can go). | UNVERIFIED |
+| F3 | Own-position cadence: count the node's own position packets in the log over 10 min. | About one every 120 s. | UNVERIFIED |
+| F4 | Background reconnect (F40-FR-1), also right after a same-launch pairing: phone locked, node power-cycled or walked out of BLE range and back. | The link comes back without opening festy; no connect timeout on the restored link; note how long it takes. | UNVERIFIED |
+| F5 | Check B (RV2-1): DEBUG build `-meshNodePrimary`, node ready, app in the background, node powered off for 6 min, then back on. | `live/` and `my location source=phone` resume without foregrounding; with the node back, the source returns to node. | UNVERIFIED |
+| F6 | Location policy on the map: one member seen both via mesh and the cloud. | Newer fix wins; "via mesh" label right; accuracy circle matches the node's precision bits (`coarseAccuracyM`); no source flapping; marker reads "last seen" after 15 min; arrow and finder hand over to the phone fix when the node's fix goes stale. | UNVERIFIED |
+| F7 | Fixed-position node (RV-3): set a fixed position once on node R. | Its marker reads "last seen <days>", not live. | UNVERIFIED |
+| F8 | Store swap (0.4.0 `AtomicJSONFile`): a phone paired on the old build is updated to this build. | Still paired, same crew key, no re-pair asked. | UNVERIFIED |
+| F9 | Receipts under load: 10 quick messages in a row between two offline phones. | Every message arrives once; receipts within the retry limit. | UNVERIFIED |
+
 ## Simulator checks that are verified
 
 All on the iPhone 16 simulator with `-mock -mockCrew -mockMesh` plus the flags shown; screenshots under `build/`.
@@ -60,6 +76,7 @@ All on the iPhone 16 simulator with `-mock -mockCrew -mockMesh` plus the flags s
 | 4 | `-mock -mockCrew` only | no mesh, no regression | `festy-phase4-regression.png` |
 | 7 | (none extra) | Noah from the roster announce, relayed fixes | `festy-mesh-noah-fix.png` |
 | 7 | `-meshNodePrimary` | my dot from the node; `my location source=node` in the log | `festy-mesh-nodeprimary-fix.png` |
+| 0.5.0 (Task 3 step 0, 2026-10-18, `d2b972f`) | `-meshNodePrimary` | selector switches to the node end to end: `my location source=node` in the log ~10 s after launch (the mock node sends a stamped own position); my dot from the node | `festy-task3-step0-nodeprimary.png` |
 | 8b | (none extra); `-mockOpenFeed`; `-mockOpenQuickMessage`; `-mockNavigate friend-zoe` | feed badge, pin status, paused Noah; feed; quick messages; guidance | `festy-phase8b-map-fix.png`, `festy-phase8b-feed.png`, `festy-phase8b-quick.png`, `festy-phase8b-navigate-zoe.png` |
 | 9 | `-mockMeshOwner -mockOpenMeshSettings` | owner settings: toggles, chat picker, 12 premade lines checked | `festy-phase9-settings-owner.png` |
 | 9 | `-mockOpenMeshSettings` | member: read-only, "Only the crew owner can change this." | `festy-phase9-settings-member.png` |
