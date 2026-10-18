@@ -123,8 +123,10 @@ final class MeshRuntime {
         guard let engine = self?.context?.engine else { return nil }
         return await engine.announce(uid: uid, displayName: name)
     }
-    /// Which GPS publishes my position (set by `MyLocationDirector`); the status row shows it.
-    var myLocationSource: MyLocationPolicy.Source = .phone
+    /// Which GPS feeds my location (MeshKit's selector, through `MyLocationDirector`); the status row and the map show it.
+    var myLocationSource: LocationSourceKind = .phone
+    /// My location as the selector says to draw it (live, aging through a switch, or last seen); nil without a selector.
+    var myShownFix: ShownLocationFix?
 
     init(services: Services) {
         self.services = services

@@ -28,32 +28,6 @@ final class MeshFixAttributionTests: XCTestCase {
     }
 }
 
-final class MeshSeedPolicyTests: XCTestCase {
-    let now: Int64 = 1_700_000_000_000
-
-    func testRecentStampIsFresh() {
-        XCTAssertTrue(MeshSeedPolicy.isFresh(fixTimeMs: now - 5 * minute, gpsTimestampMs: nil, nowMs: now))
-        XCTAssertTrue(MeshSeedPolicy.isFresh(fixTimeMs: now - 30 * minute, gpsTimestampMs: now - minute, nowMs: now))
-    }
-
-    func testOldOrMissingStampsAreNotFresh() {
-        XCTAssertFalse(MeshSeedPolicy.isFresh(fixTimeMs: now - 11 * minute, gpsTimestampMs: nil, nowMs: now))
-        XCTAssertFalse(MeshSeedPolicy.isFresh(fixTimeMs: 0, gpsTimestampMs: nil, nowMs: now))
-        XCTAssertFalse(MeshSeedPolicy.isFresh(fixTimeMs: 0, gpsTimestampMs: 0, nowMs: now))
-        // A node clock far ahead is not fresh either.
-        XCTAssertFalse(MeshSeedPolicy.isFresh(fixTimeMs: now + 5 * minute, gpsTimestampMs: nil, nowMs: now))
-    }
-
-    /// MeshKit's festy-integration doc (Location): judge by `gpsTimestampMs` when present. A fresh `fixTimeMs` may be
-    /// only the node's send time, so it must not rescue an old GPS fix.
-    func testAPresentGpsStampDecidesOverAFreshFixTime() {
-        XCTAssertFalse(MeshSeedPolicy.isFresh(fixTimeMs: now - minute, gpsTimestampMs: now - 2 * 3600_000, nowMs: now))
-        XCTAssertFalse(MeshSeedPolicy.isFresh(fixTimeMs: now - minute, gpsTimestampMs: now + 5 * minute, nowMs: now))
-        XCTAssertFalse(MeshSeedPolicy.accepts(isOwnNode: true, sessionReady: true, fixTimeMs: now - minute,
-                                              gpsTimestampMs: now - 2 * 3600_000, nowMs: now))
-    }
-}
-
 final class MeshAgeTests: XCTestCase {
     func testFormats() {
         XCTAssertEqual(MeshAge.text(ms: 300), "just now")
@@ -107,28 +81,6 @@ final class MeshRosterSyncTests: XCTestCase {
     }
 }
 
-final class MeshSeedPolicyAcceptsTests: XCTestCase {
-    let now: Int64 = 1_700_000_000_000
-
-    func testAFriendsLivePacketIsKeptOnceReadyWhateverItsStamps() {
-        XCTAssertTrue(MeshSeedPolicy.accepts(isOwnNode: false, sessionReady: true, fixTimeMs: now - 30 * minute, gpsTimestampMs: nil, nowMs: now))
-        XCTAssertTrue(MeshSeedPolicy.accepts(isOwnNode: false, sessionReady: true, fixTimeMs: 0, gpsTimestampMs: nil, nowMs: now))
-    }
-
-    func testBeforeReadyEveryPositionMustBeFresh() {
-        XCTAssertFalse(MeshSeedPolicy.accepts(isOwnNode: false, sessionReady: false, fixTimeMs: now - 30 * minute, gpsTimestampMs: nil, nowMs: now))
-        XCTAssertTrue(MeshSeedPolicy.accepts(isOwnNode: false, sessionReady: false, fixTimeMs: now - minute, gpsTimestampMs: nil, nowMs: now))
-    }
-
-    func testMyOwnNodeMustBeFreshEvenWhenReady() {
-        // Its NodeDB-dump entry arrives after `.ready` with the handshake time as arrival: an old stamp must not read "just now".
-        XCTAssertFalse(MeshSeedPolicy.accepts(isOwnNode: true, sessionReady: true, fixTimeMs: now - 30 * minute,
-                                              gpsTimestampMs: now - 30 * minute, nowMs: now))
-        XCTAssertFalse(MeshSeedPolicy.accepts(isOwnNode: true, sessionReady: true, fixTimeMs: 0, gpsTimestampMs: nil, nowMs: now))
-        XCTAssertTrue(MeshSeedPolicy.accepts(isOwnNode: true, sessionReady: true, fixTimeMs: now - minute, gpsTimestampMs: nil, nowMs: now))
-    }
-}
-
 final class MeshAccuracyTests: XCTestCase {
     func testFullPrecisionIsTheNodeGpsErrorAlone() {
         XCTAssertEqual(MeshAccuracy.estimate(precisionBits: 0), MeshAccuracy.nodeGpsErrorM)
@@ -143,6 +95,31 @@ final class MeshAccuracyTests: XCTestCase {
         XCTAssertEqual(MeshAccuracy.estimate(precisionBits: 13), 4143.8, accuracy: 1)
         XCTAssertGreaterThan(MeshAccuracy.estimate(precisionBits: 31), MeshAccuracy.nodeGpsErrorM)
         XCTAssertLessThan(MeshAccuracy.estimate(precisionBits: 31), MeshAccuracy.estimate(precisionBits: 30))
+    }
+
+    /// My node's fix goes out with MeshKit's coarse accuracy, or the estimate when it has none: never -1 (unknown).
+    func testNodeFixUsesItsAccuracyElseTheEstimate() {
+        XCTAssertEqual(MeshAccuracy.forNodeFix(accuracyM: 64.5, precisionBits: 19), 64.5)
+        XCTAssertEqual(MeshAccuracy.forNodeFix(accuracyM: nil, precisionBits: nil), MeshAccuracy.nodeGpsErrorM)
+        XCTAssertEqual(MeshAccuracy.forNodeFix(accuracyM: nil, precisionBits: 16), MeshAccuracy.estimate(precisionBits: 16))
+        XCTAssertEqual(MeshAccuracy.forNodeFix(accuracyM: -1, precisionBits: nil), MeshAccuracy.nodeGpsErrorM)
+        XCTAssertEqual(MeshAccuracy.forNodeFix(accuracyM: .nan, precisionBits: nil), MeshAccuracy.nodeGpsErrorM)
+    }
+}
+
+final class PhoneFixFieldsTests: XCTestCase {
+    func testNegativeAccuracyIsUnknown() {
+        XCTAssertEqual(PhoneFixFields.accuracyM(horizontalAccuracy: 5), 5)
+        XCTAssertEqual(PhoneFixFields.accuracyM(horizontalAccuracy: 0), 0)
+        XCTAssertNil(PhoneFixFields.accuracyM(horizontalAccuracy: -1))
+        XCTAssertNil(PhoneFixFields.accuracyM(horizontalAccuracy: .infinity))
+    }
+
+    /// MeshKit reads a fix time of 0 as "no time": a phone fix always has one.
+    func testFixTimeIsNeverZero() {
+        XCTAssertEqual(PhoneFixFields.fixTimeMs(timestampMs: 1_700_000_000_000, nowMs: 1_700_000_005_000), 1_700_000_000_000)
+        XCTAssertEqual(PhoneFixFields.fixTimeMs(timestampMs: 0, nowMs: 1_700_000_005_000), 1_700_000_005_000)
+        XCTAssertEqual(PhoneFixFields.fixTimeMs(timestampMs: -10, nowMs: 0), 1)
     }
 }
 

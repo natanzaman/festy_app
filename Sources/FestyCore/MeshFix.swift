@@ -16,15 +16,18 @@ public struct MeshFix: Codable, Equatable, Sendable {
     /// Meshtastic position precision: the bits of lat/lng the node kept (0: unspecified, 32: all). `MeshAccuracy` turns
     /// it into an error radius.
     public var precisionBits: UInt32
+    /// MeshKit's rule 10 time (`NodePosition.checkedFixTimeMs(nowMs:)`), taken when the position arrived. When set it is
+    /// the fix's time: an old GPS stamp keeps its real age instead of reading "just now". Nil for fixes made without it.
+    public var checkedTimeMs: Int64?
 
     public init(nodeNum: UInt32, lat: Double, lng: Double, altitudeM: Double? = nil, fixTimeMs: Int64,
-                gpsTimestampMs: Int64? = nil, receivedAtMs: Int64, precisionBits: UInt32 = 0) {
+                gpsTimestampMs: Int64? = nil, receivedAtMs: Int64, precisionBits: UInt32 = 0, checkedTimeMs: Int64? = nil) {
         self.nodeNum = nodeNum; self.lat = lat; self.lng = lng; self.altitudeM = altitudeM
         self.fixTimeMs = fixTimeMs; self.gpsTimestampMs = gpsTimestampMs; self.receivedAtMs = receivedAtMs
-        self.precisionBits = precisionBits
+        self.precisionBits = precisionBits; self.checkedTimeMs = checkedTimeMs
     }
 
-    /// Fixes persisted before `precisionBits` existed have no such key: they read as unspecified.
+    /// Fixes persisted before `precisionBits` (or `checkedTimeMs`) existed have no such key: they read as unspecified.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         nodeNum = try c.decode(UInt32.self, forKey: .nodeNum)
@@ -35,11 +38,13 @@ public struct MeshFix: Codable, Equatable, Sendable {
         gpsTimestampMs = try c.decodeIfPresent(Int64.self, forKey: .gpsTimestampMs)
         receivedAtMs = try c.decode(Int64.self, forKey: .receivedAtMs)
         precisionBits = try c.decodeIfPresent(UInt32.self, forKey: .precisionBits) ?? 0
+        checkedTimeMs = try c.decodeIfPresent(Int64.self, forKey: .checkedTimeMs)
     }
 
-    /// The time this fix competes with under newest-fix-wins.
+    /// The time this fix competes with under newest-fix-wins: the checked time when there is one.
     public func resolvedTimeMs(nowMs: Int64) -> Int64 {
-        MeshFixTime.resolve(fixTimeMs: fixTimeMs, gpsTimestampMs: gpsTimestampMs, receivedAtMs: receivedAtMs, nowMs: nowMs)
+        if let checkedTimeMs { return checkedTimeMs }
+        return MeshFixTime.resolve(fixTimeMs: fixTimeMs, gpsTimestampMs: gpsTimestampMs, receivedAtMs: receivedAtMs, nowMs: nowMs)
     }
 }
 

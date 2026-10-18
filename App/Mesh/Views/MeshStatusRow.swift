@@ -2,7 +2,7 @@ import SwiftUI
 import MeshKit
 import FestyCore
 
-/// One line about the node: its name, the link, and how old its own fix is.
+/// One line about the node: its name, the link, how old its own fix is, and which GPS feeds my location.
 struct MeshStatusRow: View {
     let mesh: MeshRuntime
 
@@ -25,7 +25,9 @@ struct MeshStatusRow: View {
         var parts = [mesh.link.summary]
         if mesh.link.isReady, let match = mesh.crewMatch { parts.append(match ? "crew channel" : "not set up for this crew") }
         if let age = mesh.myNodeFixAgeMs(nowMs: nowMs) { parts.append("fix " + MeshAge.text(ms: age)) }
-        parts.append(MyLocationSourceText.line(mesh.myLocationSource))
+        parts.append(MyLocationSourceText.line(node: mesh.myLocationSource == .node))
+        // Rule 15: an old "my location" is labelled, never hidden.
+        if let shown = mesh.myShownFix, shown.state == .lastSeen { parts.append("last seen " + MeshWording.lastSeenTime(atMs: shown.fix.fixTimeMs)) }
         parts.append("Chat: " + mesh.chatLevel.rawValue)
         return parts.joined(separator: " · ")
     }

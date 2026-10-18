@@ -96,7 +96,7 @@ final class MeshMemberNameTests: XCTestCase {
 
 final class MyLocationSourceTextTests: XCTestCase {
     func testLine() {
-        XCTAssertEqual(MyLocationSourceText.line(.node), "Location: node")
-        XCTAssertEqual(MyLocationSourceText.line(.phone), "Location: phone")
+        XCTAssertEqual(MyLocationSourceText.line(node: true), "Location: node")
+        XCTAssertEqual(MyLocationSourceText.line(node: false), "Location: phone")
     }
 }

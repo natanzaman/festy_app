@@ -198,11 +198,11 @@ extension CrewModel {
         runtime.setKnownNodes(Set(meshRoster.entries.map(\.nodeNum)))
         mesh = runtime
         meshRelay = MeshRelay(store: store, groupId: gid) { [weak self] in self?.relayInputs() }
-        let director = MyLocationDirector(runtime: runtime)
-        director.onSourceChanged = { [weak self] in self?.setLocationSource($0) }
-        director.onNodeFix = { [weak self] in self?.publishNodeFix($0) }
-        director.navigatingInForeground = navigatingInForeground
-        myLocationDirector = director
+        // Before `start()`: the runtime reports its session (a reconnect at launch) through `onSessionChanged`.
+        myLocationDirector = MyLocationDirector(
+            runtime: runtime, navigatingInForeground: navigatingInForeground, phoneDenied: locationDenied,
+            setPhoneGPS: { [weak self] on in self?.setPhoneGPS(on) },
+            onNodeFix: { [weak self] fix in self?.publishNodeFix(fix) })
         await runtime.start()
         // Torn down while the runtime started (its restore wait can take 5 s): stop again, which is safe twice, and
         // never start the key service on a stopped pair.
@@ -226,9 +226,9 @@ extension CrewModel {
         meshRelay?.stop()
         meshRelay = nil
         if let director = myLocationDirector {
-            director.stop()
+            director.stop()                                 // first: the old selector can no longer stop the GPS
             myLocationDirector = nil
-            setLocationSource(.phone)                       // the node can no longer stand in for the phone's GPS
+            setPhoneGPS(true)                               // the node can no longer stand in for the phone's GPS
         }
         if let runtime = mesh {
             mesh = nil

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import CoreLocation
+import MeshKit
 import FestyCore
 
 /// Drives the app: sign-in, which crew I'm in, the crew's live locations, and my own fix.
@@ -194,11 +195,16 @@ final class CrewModel {
     private func didSignIn(_ uid: String) async {
         myUid = uid
         // Location starts only after sign-in so the first fix is never lost to an unauthenticated write.
-        locationManager.onFix = { [weak self] fix in self?.publish(fix) }
+        locationManager.onFix = { [weak self] fix in
+            self?.publish(fix)
+            self?.myLocationDirector?.phoneFix(fix)
+        }
         locationManager.onHeading = { [weak self] heading in self?.myHeading = heading }
         locationManager.setHeadingEnabled(true)
         locationManager.onAuthorizationChange = { [weak self] status in
-            self?.locationDenied = (status == .denied || status == .restricted)
+            let denied = status == .denied || status == .restricted
+            self?.locationDenied = denied
+            self?.myLocationDirector?.phoneDenied = denied
         }
         locationManager.start()
         startHeartbeat()
@@ -779,23 +785,27 @@ final class CrewModel {
                      sharing: .live, foreground: isForeground, navTo: navTargetUid)
     }
 
-    /// My node's GPS as my location (`MyLocationDirector` chose the node): the same write as a phone fix, with the node's
-    /// coordinates, its true fix time and no accuracy (a node reports none), so `myLocation`, `checkArrival` and the
-    /// heartbeat (which then republishes the node's position, not the phone's last) all see it as a fix of mine.
-    func publishNodeFix(_ fix: MeshFix) {
-        let when = Date(timeIntervalSince1970: Double(fix.resolvedTimeMs(nowMs: Self.nowMs())) / 1000)
+    /// My node's GPS as my location (MeshKit's selector lets the node feed): the same write as a phone fix, with the
+    /// node's coordinates, its checked fix time and its "±" (MeshKit's coarse accuracy, else the estimate), so
+    /// `myLocation`, `checkArrival` and the heartbeat (which then republishes the node's position, not the phone's last)
+    /// all see it as a fix of mine.
+    func publishNodeFix(_ fix: LocationFix) {
+        let ms = fix.fixTimeMs > 0 ? fix.fixTimeMs : Self.nowMs()
         let location = CLLocation(coordinate: CLLocationCoordinate2D(latitude: fix.lat, longitude: fix.lng),
-                                  altitude: fix.altitudeM ?? 0, horizontalAccuracy: -1, verticalAccuracy: -1, timestamp: when)
+                                  altitude: fix.altitudeM ?? 0,
+                                  horizontalAccuracy: MeshAccuracy.forNodeFix(accuracyM: fix.accuracyM, precisionBits: fix.precisionBits),
+                                  verticalAccuracy: -1,
+                                  timestamp: Date(timeIntervalSince1970: Double(ms) / 1000))
         lastPublishMs = 0                                    // a node fix is rare enough to skip the moving throttle
         publish(location)
     }
 
-    /// `MyLocationDirector`'s answer: the phone's GPS runs only while it is the source.
-    func setLocationSource(_ source: MyLocationPolicy.Source) {
-        DiagnosticsLog.write("my location source=\(source.rawValue)")
-        switch source {
-        case .node: if locationManager.isRunning { locationManager.stop() }
-        case .phone: if !locationManager.isRunning { locationManager.start() }
+    /// The location selector's phone source: the phone's GPS runs only while the phone feeds my location.
+    func setPhoneGPS(_ on: Bool) {
+        if on {
+            if !locationManager.isRunning { locationManager.start() }
+        } else if locationManager.isRunning {
+            locationManager.stop()
         }
     }
 
