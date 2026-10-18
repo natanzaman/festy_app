@@ -21,9 +21,10 @@ worked around. Never stage `docs/multi-crew-plan.md` or `.claude/`.
   synchronous on the main actor, cancels the old crew's stream readers and removes the old delivery file. Keep that.
 - D2 Pairing storage: festy reads only the pairing keys from `app-state.json`, so it switches to
   `FilePairingStateStore(url: storage.appStateURL, clock:)` on the SAME url, holding a `PairingState`.
-- D3 Location: `NodeLocationSource` is built with `session.positions(replayCurrent: true)`, so my own node's NodeDB
-  position seeds "my location" on connect (today's `MeshSeedPolicy` behaviour); MeshKit's `myFixTimeMs` drops an own
-  seed older than 10 min, which is festy's old rule.
+- D3 Location: the selector is built before `session.start()`, so `positions(replayCurrent: true)` finds an empty
+  NodeDB. The own-node seed actually comes from the live `.nodeInfo` position at the handshake, which
+  `NodeLocationSource` accepts once `myNode()` is set; replay stays as a harmless guard. MeshKit's `myFixTimeMs` drops
+  an own seed older than 10 min, which is festy's old rule.
 
 ## Piece A: breaking changes and session lifecycle (Opus high)
 Files: `project.yml` (already bumped), `App/Mesh/MeshRuntime*.swift`, `App/Mesh/NodeDiscovery.swift`,

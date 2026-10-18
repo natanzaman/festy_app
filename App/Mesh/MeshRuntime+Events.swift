@@ -70,6 +70,8 @@ extension MeshRuntime {
         guard context === ctx else { return }
         context = nil
         await stopContext(ctx)
+        // A new `pair()` during the await owns the state now.
+        guard context == nil else { return }
         resetNodeDerivedState()
         link = .error(explanation)
     }

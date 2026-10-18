@@ -135,3 +135,22 @@ final class CrewMembershipTests: XCTestCase {
         XCTAssertEqual(CrewMembership.keep(byRef: ["pin:1": ["a": 1, "s": 2], "pin:2": ["s": 3]], members: ["a"]), ["pin:1": ["a": 1]])
     }
 }
+
+final class MeshFixRecordingTests: XCTestCase {
+    let now: Int64 = 1_700_000_000_000
+    private func old(checked: Int64) -> MeshFix {
+        MeshFix(nodeNum: 1, lat: 1, lng: 1, fixTimeMs: checked, receivedAtMs: checked, checkedTimeMs: checked)
+    }
+
+    func testNilCheckedTimeKeepsOldAndIsNotRecordedWithoutOne() {
+        XCTAssertFalse(MeshFixRecording.shouldReplace(old: old(checked: now - minute), checkedMs: nil, nowMs: now))
+        XCTAssertFalse(MeshFixRecording.shouldReplace(old: nil, checkedMs: nil, nowMs: now))
+    }
+    func testNewerReplacesAndFirstIsRecorded() {
+        XCTAssertTrue(MeshFixRecording.shouldReplace(old: old(checked: now - 5 * minute), checkedMs: now - minute, nowMs: now))
+        XCTAssertTrue(MeshFixRecording.shouldReplace(old: nil, checkedMs: now - minute, nowMs: now))
+    }
+    func testOlderKeepsOld() {
+        XCTAssertFalse(MeshFixRecording.shouldReplace(old: old(checked: now - minute), checkedMs: now - 5 * minute, nowMs: now))
+    }
+}

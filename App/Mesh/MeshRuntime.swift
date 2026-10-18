@@ -226,7 +226,8 @@ final class MeshRuntime {
         } else {
             transport = services.discovery.transport(for: id, crew: invite?.crewKey, firstPairing: false)
         }
-        guard !stopped else { return }                          // torn down during the restore wait
+        // Torn down, or forgotten / re-paired by the user, during the restore wait: another flow owns `link` now.
+        guard !stopped, context == nil, pairing.pairedPeripheralId == id else { return }
         guard let transport else {
             link = .error(Explanation(title: "Node not found", detail: "The saved node is not known to this phone any more.",
                                       advice: ["Forget the node and pair again"]))

@@ -333,7 +333,10 @@ final class CrewModel {
             for await snapshot in store.pins(groupId: crew.groupId) {
                 self.reconcileMovedPins(old: self.pins, new: snapshot)
                 self.pins = snapshot
-                if case .place(.pin(let id)) = self.navTarget, snapshot[id] == nil { self.navTarget = nil }   // the pin was deleted
+                if case .place(.pin(let id)) = self.navTarget, snapshot[id] == nil {   // the pin was deleted
+                    self.navTarget = nil
+                    self.navigationChanged()   // the selector's navigating input and the GPS rate follow
+                }
             }
         }
         intentsTask?.cancel()

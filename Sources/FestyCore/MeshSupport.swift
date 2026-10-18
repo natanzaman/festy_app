@@ -146,3 +146,14 @@ public enum MeshRosterSync {
         return roster != before
     }
 }
+
+/// Which node position becomes the stored fix for a node.
+public enum MeshFixRecording {
+    /// A position MeshKit cannot date (`checkedMs` nil) is never recorded as fresh; otherwise the newest checked time
+    /// wins, a tie going to the newer arrival.
+    public static func shouldReplace(old: MeshFix?, checkedMs: Int64?, nowMs: Int64) -> Bool {
+        guard let checkedMs else { return false }
+        guard let old else { return true }
+        return old.resolvedTimeMs(nowMs: nowMs) <= checkedMs
+    }
+}

@@ -34,7 +34,7 @@ extension MeshRuntime {
         let fix = MeshFix(nodeNum: p.nodeNum, lat: p.lat, lng: p.lng, altitudeM: p.altitudeM,
                           fixTimeMs: p.fixTimeMs, gpsTimestampMs: p.gpsTimestampMs, receivedAtMs: p.receivedAtMs > 0 ? p.receivedAtMs : now,
                           precisionBits: p.precisionBits, checkedTimeMs: checked)
-        if let old = nodeFixes[p.nodeNum], old.resolvedTimeMs(nowMs: now) > fix.resolvedTimeMs(nowMs: now) { return false }
+        guard MeshFixRecording.shouldReplace(old: nodeFixes[p.nodeNum], checkedMs: checked, nowMs: now) else { return false }
         nodeFixes[p.nodeNum] = fix
         if p.nodeNum == pairedNodeNum || p.nodeNum == context?.myNum { myNodeFix = fix }
         return true

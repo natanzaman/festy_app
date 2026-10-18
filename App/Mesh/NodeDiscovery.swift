@@ -35,6 +35,9 @@ final class LazyBLENodeDiscovery: NodeDiscovery, @unchecked Sendable {
         await discovery.restoredTransport(matching: id)
     }
 
-    func release(id: String) { discovery.release(id: id) }
-    func crewChanged(id: String, crew: CrewKey?) { discovery.crewChanged(id: id, crew: crew) }
+    /// Nothing to release or retune on a central that was never made; do not make one (it would ask for Bluetooth).
+    private var existing: BLENodeDiscovery? { lock.withLock { made } }
+
+    func release(id: String) { existing?.release(id: id) }
+    func crewChanged(id: String, crew: CrewKey?) { existing?.crewChanged(id: id, crew: crew) }
 }
