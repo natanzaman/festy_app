@@ -59,6 +59,33 @@ public enum PhoneFixFields {
     }
 }
 
+/// How the phone's Core Location runs, from whether the phone feeds my location (the selector's phone source) and
+/// whether the app is on screen. While the node feeds in the background Core Location is kept at low accuracy instead
+/// of stopped: with When In Use, a start from the background is not guaranteed to deliver, so a full stop there
+/// could freeze my location once the node goes stale (review RV2-1). UNVERIFIED on hardware (check B).
+public enum PhoneGPSMode: String, Sendable, Codable, Equatable {
+    /// Core Location stopped (node feeds, app on screen: a start from the foreground always works).
+    case off
+    /// Running at kilometre accuracy only to keep the location session alive; its fixes are never my location.
+    case low
+    /// Best accuracy: the phone feeds my location.
+    case full
+
+    /// Distance filter for `.low`, metres: only the session matters, not the fixes.
+    public static let lowDistanceFilterM: Double = 3_000
+
+    public static func decide(phoneWanted: Bool, foreground: Bool) -> PhoneGPSMode {
+        if phoneWanted { return .full }
+        return foreground ? .off : .low
+    }
+
+    /// Only the phone feeding (full accuracy) publishes: two GPS never feed my location at once.
+    public var publishesFixes: Bool { self == .full }
+
+    /// Whether Core Location's updates are on.
+    public var updating: Bool { self != .off }
+}
+
 /// Keeps only crew members' entries. Relayed and mesh-attributed positions and statuses can name a uid that is not (or
 /// no longer) in the crew; `members == nil` means the member list has not arrived yet, so nothing is filtered.
 public enum CrewMembership {

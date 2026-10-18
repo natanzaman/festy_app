@@ -107,6 +107,10 @@ final class CrewModel {
     @ObservationIgnored lazy var store: LocationStore = makeStore()
     @ObservationIgnored private let makeStore: () -> LocationStore
     private let locationManager = LocationManager()
+    /// The selector's phone source wants the phone's GPS (true with no selector: the phone always feeds then).
+    @ObservationIgnored private var phoneGPSWanted = true
+    /// Core Location is started only after sign-in; mode changes before that wait for it.
+    @ObservationIgnored private var locationStarted = false
     private var started = false
     private var crewTask: Task<Void, Never>?
     private var membersTask: Task<Void, Never>?
@@ -196,8 +200,10 @@ final class CrewModel {
         myUid = uid
         // Location starts only after sign-in so the first fix is never lost to an unauthenticated write.
         locationManager.onFix = { [weak self] fix in
-            self?.publish(fix)
-            self?.myLocationDirector?.phoneFix(fix)
+            // A low-accuracy fix that only keeps the session alive while the node feeds is never my location.
+            guard let self, self.locationManager.mode.publishesFixes else { return }
+            self.publish(fix)
+            self.myLocationDirector?.phoneFix(fix)
         }
         locationManager.onHeading = { [weak self] heading in self?.myHeading = heading }
         locationManager.setHeadingEnabled(true)
@@ -207,6 +213,8 @@ final class CrewModel {
             self?.myLocationDirector?.phoneDenied = denied
         }
         locationManager.start()
+        locationStarted = true
+        applyPhoneGPSMode()                                  // the node may already feed (the selector said so before sign-in)
         startHeartbeat()
         if let crew = await store.myCrew(uid: uid) {
             enter(crew)
@@ -459,6 +467,7 @@ final class CrewModel {
         isForeground = active
         DiagnosticsLog.write("app foreground=\(active) thermal=\(ProcessInfo.processInfo.thermalState.rawValue)")
         locationManager.setHeadingEnabled(active)
+        applyPhoneGPSMode()
         myLocationDirector?.navigatingInForeground = navigatingInForeground
         guard let gid = groupId else { return }
         Task { [store] in try? await store.setForeground(groupId: gid, foreground: active) }
@@ -803,13 +812,18 @@ final class CrewModel {
         publish(location)
     }
 
-    /// The location selector's phone source: the phone's GPS runs only while the phone feeds my location.
+    /// The location selector's phone source: the phone's GPS feeds my location only while `on`.
     func setPhoneGPS(_ on: Bool) {
-        if on {
-            if !locationManager.isRunning { locationManager.start() }
-        } else if locationManager.isRunning {
-            locationManager.stop()
-        }
+        phoneGPSWanted = on
+        applyPhoneGPSMode()
+    }
+
+    /// Core Location follows `PhoneGPSMode`: off while the node feeds on screen, kept alive at low accuracy while it
+    /// feeds in the background (a later switch back to the phone may then come from the background), full otherwise.
+    /// The background half is UNVERIFIED on hardware (check B). Nothing runs before sign-in.
+    private func applyPhoneGPSMode() {
+        guard locationStarted else { return }
+        locationManager.setMode(PhoneGPSMode.decide(phoneWanted: phoneGPSWanted, foreground: isForeground))
     }
 
     private func send(_ loc: LiveLocation) {

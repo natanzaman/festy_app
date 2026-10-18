@@ -1,4 +1,5 @@
 import CoreLocation
+import FestyCore
 
 /// Core Location wrapper: best accuracy, 5 m distance filter (schema starting values).
 /// Uses When In Use plus the location background mode: a crew that started sharing while the app was open
@@ -20,11 +21,16 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
         manager.showsBackgroundLocationIndicator = true
     }
 
-    /// Whether the phone's GPS is on (false while the paired node stands in for it).
-    private(set) var isRunning = false
+    /// How Core Location runs (`PhoneGPSMode`): `.low` keeps the session alive in the background while the node feeds.
+    private(set) var mode: PhoneGPSMode = .off
+    /// Whether the phone's GPS feeds my location (full accuracy); false while off or only kept alive at low accuracy.
+    var isRunning: Bool { mode == .full }
+    private var highRate = false
 
+    /// Full accuracy, asking for permission: the first start after sign-in, and any switch from off.
     func start() {
-        isRunning = true
+        mode = .full
+        applyAccuracy()
         manager.requestWhenInUseAuthorization()
         manager.startUpdatingLocation()
         onAuthorizationChange?(manager.authorizationStatus)
@@ -32,13 +38,42 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
 
     /// Stops position updates (heading is untouched: the compass is the phone's either way).
     func stop() {
-        isRunning = false
+        mode = .off
         manager.stopUpdatingLocation()
+    }
+
+    /// Moves to `new`. Low ↔ full only changes accuracy and the filter, so Core Location's session is never broken
+    /// in the background. Starting `.low` from `.off` happens as the app goes to the background; whether a start at
+    /// exactly that moment holds the session is UNVERIFIED on hardware (check B).
+    func setMode(_ new: PhoneGPSMode) {
+        guard new != mode else { return }
+        switch new {
+        case .off:
+            stop()
+        case .full where mode == .off:
+            start()
+        case .full, .low:
+            let wasOff = mode == .off
+            mode = new
+            applyAccuracy()
+            if wasOff { manager.startUpdatingLocation() }
+        }
     }
 
     /// While someone is navigating to or from this phone, updates every second or two beat saving battery.
     func setHighRate(_ on: Bool) {
-        manager.distanceFilter = on ? kCLDistanceFilterNone : 5
+        highRate = on
+        applyAccuracy()
+    }
+
+    private func applyAccuracy() {
+        if mode == .low {
+            manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
+            manager.distanceFilter = PhoneGPSMode.lowDistanceFilterM
+        } else {
+            manager.desiredAccuracy = kCLLocationAccuracyBest
+            manager.distanceFilter = highRate ? kCLDistanceFilterNone : 5
+        }
     }
 
     /// Compass heading is only needed while the app is on screen, so it is switched off in the background to save battery.
@@ -65,7 +100,7 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         onAuthorizationChange?(manager.authorizationStatus)
-        if isRunning, manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
+        if mode.updating, manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
             manager.startUpdatingLocation()
         }
     }

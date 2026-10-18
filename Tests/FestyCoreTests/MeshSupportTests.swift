@@ -123,6 +123,38 @@ final class PhoneFixFieldsTests: XCTestCase {
     }
 }
 
+final class PhoneGPSModeTests: XCTestCase {
+    /// The phone feeds my location: full accuracy, foreground or not.
+    func testWantedIsFull() {
+        XCTAssertEqual(PhoneGPSMode.decide(phoneWanted: true, foreground: true), .full)
+        XCTAssertEqual(PhoneGPSMode.decide(phoneWanted: true, foreground: false), .full)
+    }
+
+    /// The node feeds: fully off in the foreground, low accuracy in the background so the location session survives.
+    func testNodeFeedsIsOffInForegroundLowInBackground() {
+        XCTAssertEqual(PhoneGPSMode.decide(phoneWanted: false, foreground: true), .off)
+        XCTAssertEqual(PhoneGPSMode.decide(phoneWanted: false, foreground: false), .low)
+    }
+
+    /// Only full-accuracy fixes are my location: a low-accuracy fix while the node feeds is never published.
+    func testOnlyFullPublishes() {
+        XCTAssertTrue(PhoneGPSMode.full.publishesFixes)
+        XCTAssertFalse(PhoneGPSMode.low.publishesFixes)
+        XCTAssertFalse(PhoneGPSMode.off.publishesFixes)
+    }
+
+    func testOnlyOffStopsCoreLocation() {
+        XCTAssertFalse(PhoneGPSMode.off.updating)
+        XCTAssertTrue(PhoneGPSMode.low.updating)
+        XCTAssertTrue(PhoneGPSMode.full.updating)
+    }
+
+    /// Low mode keeps Core Location's session, not a useful position: a filter of kilometres, not metres.
+    func testLowDistanceFilterIsLarge() {
+        XCTAssertGreaterThanOrEqual(PhoneGPSMode.lowDistanceFilterM, 1_000)
+    }
+}
+
 final class CrewMembershipTests: XCTestCase {
     func testNilMeansNoFilter() {
         XCTAssertEqual(CrewMembership.keep(["a": 1, "s": 2], members: nil), ["a": 1, "s": 2])
