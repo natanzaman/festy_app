@@ -149,6 +149,23 @@ final class PhoneGPSModeTests: XCTestCase {
         XCTAssertTrue(PhoneGPSMode.full.updating)
     }
 
+    /// After low → full, a fix queued while low or the cached coarse one (stamped before the switch) is not mine.
+    func testFixBeforeTheSwitchToFullIsRejected() {
+        XCTAssertFalse(PhoneGPSMode.accepts(fixTimestampMs: 999, accuracyM: 5, fullSinceMs: 1_000))
+        XCTAssertFalse(PhoneGPSMode.accepts(fixTimestampMs: 400, accuracyM: 3_000, fullSinceMs: 1_000))
+    }
+
+    func testFixAfterTheSwitchIsAccepted() {
+        XCTAssertTrue(PhoneGPSMode.accepts(fixTimestampMs: 1_000, accuracyM: 5, fullSinceMs: 1_000))
+        XCTAssertTrue(PhoneGPSMode.accepts(fixTimestampMs: 1_500, accuracyM: nil, fullSinceMs: 1_000))
+    }
+
+    /// No window (launch, off → full, or the window already closed): every fix passes, so the launch fix is never lost.
+    func testNoWindowAcceptsEverything() {
+        XCTAssertTrue(PhoneGPSMode.accepts(fixTimestampMs: 0, accuracyM: nil, fullSinceMs: nil))
+        XCTAssertTrue(PhoneGPSMode.accepts(fixTimestampMs: 400, accuracyM: 3_000, fullSinceMs: nil))
+    }
+
     /// Low mode keeps Core Location's session, not a useful position: a filter of kilometres, not metres.
     func testLowDistanceFilterIsLarge() {
         XCTAssertGreaterThanOrEqual(PhoneGPSMode.lowDistanceFilterM, 1_000)

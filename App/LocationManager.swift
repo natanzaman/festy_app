@@ -23,13 +23,14 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
 
     /// How Core Location runs (`PhoneGPSMode`): `.low` keeps the session alive in the background while the node feeds.
     private(set) var mode: PhoneGPSMode = .off
-    /// Whether the phone's GPS feeds my location (full accuracy); false while off or only kept alive at low accuracy.
-    var isRunning: Bool { mode == .full }
+    /// Set when the mode goes low → full, cleared by the first fix after it: fixes stamped earlier are low mode's.
+    private var fullSinceMs: Int64?
     private var highRate = false
 
     /// Full accuracy, asking for permission: the first start after sign-in, and any switch from off.
     func start() {
         mode = .full
+        fullSinceMs = nil
         applyAccuracy()
         manager.requestWhenInUseAuthorization()
         manager.startUpdatingLocation()
@@ -39,6 +40,7 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
     /// Stops position updates (heading is untouched: the compass is the phone's either way).
     func stop() {
         mode = .off
+        fullSinceMs = nil
         manager.stopUpdatingLocation()
     }
 
@@ -54,6 +56,7 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
             start()
         case .full, .low:
             let wasOff = mode == .off
+            fullSinceMs = new == .full ? Int64(Date().timeIntervalSince1970 * 1000) : nil
             mode = new
             applyAccuracy()
             if wasOff { manager.startUpdatingLocation() }
@@ -95,7 +98,12 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
     func locationManagerShouldDisplayHeadingCalibration(_ manager: CLLocationManager) -> Bool { true }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        if let last = locations.last { onFix?(last) }
+        guard let last = locations.last else { return }
+        let stampMs = Int64(last.timestamp.timeIntervalSince1970 * 1000)
+        let accuracyM = last.horizontalAccuracy >= 0 ? last.horizontalAccuracy : nil
+        guard PhoneGPSMode.accepts(fixTimestampMs: stampMs, accuracyM: accuracyM, fullSinceMs: fullSinceMs) else { return }
+        if mode == .full { fullSinceMs = nil }
+        onFix?(last)
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

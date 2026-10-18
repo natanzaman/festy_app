@@ -79,6 +79,15 @@ public enum PhoneGPSMode: String, Sendable, Codable, Equatable {
         return foreground ? .off : .low
     }
 
+    /// Whether a fix may be my location after low → full. `fullSinceMs` is when accuracy went back up (nil: no
+    /// window, e.g. launch or off → full); inside it, a fix stamped before the switch is a leftover from low mode
+    /// (queued, or Core Location's cached coarse fix) and is dropped. Accuracy is not judged: a fresh coarse fix
+    /// (indoors, Wi-Fi only) is still the phone's best position and must not starve the selector.
+    public static func accepts(fixTimestampMs: Int64, accuracyM: Double?, fullSinceMs: Int64?) -> Bool {
+        guard let fullSinceMs else { return true }
+        return fixTimestampMs >= fullSinceMs
+    }
+
     /// Only the phone feeding (full accuracy) publishes: two GPS never feed my location at once.
     public var publishesFixes: Bool { self == .full }
 
