@@ -74,26 +74,104 @@ final class MeshDiagnosticsTests: XCTestCase {
     }
 
     func testRadioClockLine() {
-        XCTAssertEqual(MeshDiagnostics.radioClockLine("wait_restart"), "mesh radio_clock wait_restart")
-        XCTAssertEqual(MeshDiagnostics.radioClockLine("failed"), "mesh radio_clock failed")
+        XCTAssertEqual(MeshDiagnostics.radioClockLine("wait_restart"), "mesh radio_clock result=wait_restart")
+        XCTAssertEqual(MeshDiagnostics.radioClockLine("failed"), "mesh radio_clock result=failed")
     }
 
-    /// Coordinates never reach the log, whatever the inputs.
-    func testNoCoordinatesInAnyLine() {
+    /// A gps time of 0 is "no GPS time", like nil, not an age since 1970.
+    func testPositionLineGpsZeroIsNone() {
         let now: Int64 = 1_800_000_000_000
-        let lines = [
-            MeshDiagnostics.linkLine(state: "reconnecting", attempt: 3, downForMs: 9_000),
-            MeshDiagnostics.handshakeLine(nodeNum: 0x5e95, downForMs: 9_000, first: true),
-            MeshDiagnostics.noteLine(code: "position_without_fix", nodeNum: 0x5e95, error: "a.b"),
-            MeshDiagnostics.positionLine(nodeNum: 0x5e95, own: true, origin: "replayed", fixTimeMs: now - 1, gpsTimestampMs: now,
-                                         receivedAtMs: now, nowMs: now, precisionBits: 32, sats: 4),
-            MeshDiagnostics.restoreLine(adopted: true, waitedMs: 10),
-            MeshDiagnostics.radioClockLine("wait_reread"),
-        ]
+        let line = MeshDiagnostics.positionLine(nodeNum: 0x5e95, own: true, origin: "packet", fixTimeMs: now - 1_000,
+                                                gpsTimestampMs: 0, receivedAtMs: now, nowMs: now, precisionBits: 32, sats: 5)
+        XCTAssertEqual(line, "mesh pos node=5e95 own=1 origin=packet fix=1s gps=none rx=0s prec=32 sats=5")
+    }
+
+    func testLogsReconnectRateLimit() {
+        for attempt in 1...5 { XCTAssertTrue(MeshDiagnostics.logsReconnect(attempt: attempt), "\(attempt)") }
+        for attempt in 6...9 { XCTAssertFalse(MeshDiagnostics.logsReconnect(attempt: attempt), "\(attempt)") }
+        XCTAssertTrue(MeshDiagnostics.logsReconnect(attempt: 10))
+        XCTAssertFalse(MeshDiagnostics.logsReconnect(attempt: 11))
+        XCTAssertTrue(MeshDiagnostics.logsReconnect(attempt: 20))
+        XCTAssertTrue(MeshDiagnostics.logsReconnect(attempt: 0))
+        XCTAssertTrue(MeshDiagnostics.logsReconnect(attempt: -3))
+    }
+
+    func testLogsLinkStateDecisions() {
+        typealias D = MeshDiagnostics
+        // A first connect (link not down) is logged whatever the state.
+        for kind in [D.LinkStateKind.connecting, .handshaking, .reconnecting] {
+            XCTAssertTrue(D.logsLinkState(kind, linkDown: false, attempt: 7, lastAttempt: 7), "\(kind)")
+        }
+        // The first reconnecting after a link down is logged at any attempt.
+        XCTAssertTrue(D.logsLinkState(.reconnecting, linkDown: false, attempt: 8, lastAttempt: 0))
+        // Attempts 6-9 and their connecting/handshaking lines are silent.
+        for n in 6...9 {
+            XCTAssertFalse(D.logsLinkState(.reconnecting, linkDown: true, attempt: n, lastAttempt: n - 1), "\(n)")
+            XCTAssertFalse(D.logsLinkState(.connecting, linkDown: true, attempt: 0, lastAttempt: n), "\(n)")
+            XCTAssertFalse(D.logsLinkState(.handshaking, linkDown: true, attempt: 0, lastAttempt: n), "\(n)")
+        }
+        // Attempt 10 and its connecting line are logged.
+        XCTAssertTrue(D.logsLinkState(.reconnecting, linkDown: true, attempt: 10, lastAttempt: 9))
+        XCTAssertTrue(D.logsLinkState(.connecting, linkDown: true, attempt: 0, lastAttempt: 10))
+        XCTAssertTrue(D.logsLinkState(.handshaking, linkDown: true, attempt: 0, lastAttempt: 3))
+        // Ready and stopped always.
+        for down in [true, false] {
+            XCTAssertTrue(D.logsLinkState(.ready, linkDown: down, attempt: 0, lastAttempt: 50))
+            XCTAssertTrue(D.logsLinkState(.stopped, linkDown: down, attempt: 0, lastAttempt: 50))
+        }
+    }
+
+    func testDeniedOnErrorNeedsDeniedStatus() {
+        XCTAssertFalse(LocationAuth.deniedOnError(isDeniedError: true, isDeniedStatus: false))
+        XCTAssertTrue(LocationAuth.deniedOnError(isDeniedError: true, isDeniedStatus: true))
+        XCTAssertFalse(LocationAuth.deniedOnError(isDeniedError: false, isDeniedStatus: true))
+        XCTAssertFalse(LocationAuth.deniedOnError(isDeniedError: false, isDeniedStatus: false))
+    }
+
+    /// Every line is `mesh <word>` then key=value pairs of plain characters (values may hold capitals: origin=nodeInfo), and never carries a coordinate.
+    func testEveryLineHasTheSameShape() throws {
+        let now: Int64 = 1_800_000_000_000
+        var lines: [String] = []
+        for attempt in [nil, 0, 3, 40] as [Int?] {
+            for down in [nil, -5_000, 0, 37_400] as [Int64?] {
+                for state in ["stopped", "connecting", "handshaking", "ready", "reconnecting"] {
+                    lines.append(MeshDiagnostics.linkLine(state: state, attempt: attempt, downForMs: down))
+                }
+            }
+        }
+        for node in [UInt32(0), 0x5e95, .max] {
+            for down in [nil, -2_000, 41_000] as [Int64?] {
+                for first in [true, false] { lines.append(MeshDiagnostics.handshakeLine(nodeNum: node, downForMs: down, first: first)) }
+            }
+            for error in [nil, "transport.disconnected", "a.b.c"] as [String?] {
+                lines.append(MeshDiagnostics.noteLine(code: "link_down", nodeNum: node, error: error))
+                lines.append(MeshDiagnostics.noteLine(code: "heartbeat_failed", nodeNum: nil, error: error))
+            }
+            for fix in [0, now - 3_000, now + 42_000] as [Int64] {
+                for gps in [nil, 0, now - 1_000, now + 5_000] as [Int64?] {
+                    for rx in [0, now, now + 9_000] as [Int64] {
+                        for sats in [nil, 0, 7] as [UInt32?] {
+                          for origin in ["packet", "replayed", "nodeInfo"] {
+                            lines.append(MeshDiagnostics.positionLine(nodeNum: node, own: sats == nil, origin: origin, fixTimeMs: fix,
+                                                                      gpsTimestampMs: gps, receivedAtMs: rx, nowMs: now,
+                                                                      precisionBits: 13, sats: sats))
+                          }
+                        }
+                    }
+                }
+            }
+        }
+        for waited in [Int64(-5), 0, 1_200, 3_049] as [Int64] {
+            lines.append(MeshDiagnostics.restoreLine(adopted: waited > 0, waitedMs: waited))
+        }
+        for outcome in ["wait_restart", "wait_reread", "failed"] { lines.append(MeshDiagnostics.radioClockLine(outcome)) }
+
+        let shape = try NSRegularExpression(pattern: "^mesh [a-z_]+( [a-z_]+=[-0-9a-zA-Z._]+)*$")
         for line in lines {
+            let whole = NSRange(line.startIndex..., in: line)
+            XCTAssertNotNil(shape.firstMatch(in: line, range: whole), line)
             XCTAssertFalse(line.contains("lat"), line)
             XCTAssertFalse(line.contains("lng"), line)
-            XCTAssertTrue(line.hasPrefix("mesh "), line)
         }
     }
 }

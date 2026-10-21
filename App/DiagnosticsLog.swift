@@ -17,7 +17,10 @@ enum DiagnosticsLog {
     }()
 
     static func write(_ text: String) {
+        // Debug builds only: a release build must not mirror mesh lines into the system log.
+        #if DEBUG
         NSLog("[Festy] %@", text)
+        #endif
         let line = "\(stamp.string(from: Date())) \(text)\n"
         queue.async {
             guard let data = line.data(using: .utf8) else { return }

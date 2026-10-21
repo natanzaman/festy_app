@@ -11,7 +11,18 @@ extension MeshRuntime {
         guard context === ctx else { return }
         switch event {
         case .state(let state):
-            DiagnosticsLog.write(Self.linkLine(state, downForMs: ctx.linkDownSinceMs.map { clock.nowMs() - $0 }))
+            // A long outage retries for hours: log ready, stopped and the first attempts, then every 10th, and the
+            // connecting/handshaking lines of a retry only when that attempt was logged.
+            let down = ctx.linkDownSinceMs != nil
+            let logLine: Bool
+            switch state {
+            case .waitingToReconnect(let attempt): logLine = MeshDiagnostics.logsLinkState(.reconnecting, linkDown: down, attempt: attempt, lastAttempt: ctx.lastReconnectAttempt)
+            case .connecting: logLine = MeshDiagnostics.logsLinkState(.connecting, linkDown: down, attempt: 0, lastAttempt: ctx.lastReconnectAttempt)
+            case .handshaking: logLine = MeshDiagnostics.logsLinkState(.handshaking, linkDown: down, attempt: 0, lastAttempt: ctx.lastReconnectAttempt)
+            case .ready: logLine = MeshDiagnostics.logsLinkState(.ready, linkDown: down, attempt: 0, lastAttempt: ctx.lastReconnectAttempt)
+            case .stopped: logLine = MeshDiagnostics.logsLinkState(.stopped, linkDown: down, attempt: 0, lastAttempt: ctx.lastReconnectAttempt)
+            }
+            if logLine { DiagnosticsLog.write(Self.linkLine(state, downForMs: ctx.linkDownSinceMs.map { clock.nowMs() - $0 })) }
             ctx.sessionState = state
             if case .waitingToReconnect = state, ctx.firstHandshakePending {
                 // A first connect that fails ends the pairing attempt with the reason (wrong PIN, a node used over

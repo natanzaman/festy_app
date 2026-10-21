@@ -33,12 +33,12 @@ public enum MeshDiagnostics {
         return line
     }
 
-    /// `mesh pos node=5e95 own=1 origin=packet fix=3s gps=3s rx=0s prec=32 sats=7`; `none` for a time of 0 or nil. Ages are against the phone clock and
+    /// `mesh pos node=5e95 own=1 origin=packet fix=3s gps=3s rx=0s prec=32 sats=7`; `none` for a fix, gps or receive time of 0 (gps also nil). Ages are against the phone clock and
     /// kept negative when the node's clock runs ahead: the skew is what F1/F2 look for.
     public static func positionLine(nodeNum: UInt32, own: Bool, origin: String, fixTimeMs: Int64, gpsTimestampMs: Int64?,
                                     receivedAtMs: Int64, nowMs: Int64, precisionBits: UInt32, sats: UInt32?) -> String {
         let fix = fixTimeMs == 0 ? "none" : "\(seconds(nowMs - fixTimeMs))s"
-        let gps = gpsTimestampMs.map { "\(seconds(nowMs - $0))s" } ?? "none"
+        let gps = gpsTimestampMs.flatMap { $0 == 0 ? nil : "\(seconds(nowMs - $0))s" } ?? "none"
         let rx = receivedAtMs == 0 ? "none" : "\(seconds(nowMs - receivedAtMs))s"
         var line = "mesh pos node=\(nodeTag(nodeNum)) own=\(flag(own)) origin=\(origin) fix=\(fix) gps=\(gps)"
             + " rx=\(rx) prec=\(precisionBits)"
@@ -52,9 +52,30 @@ public enum MeshDiagnostics {
         return "mesh restore adopted=\(flag(adopted)) waited=\(tenths / 10).\(tenths % 10)s"
     }
 
-    /// `mesh radio_clock <outcome>`, outcome a fixed word (`wait_restart`, `wait_reread`, `failed`).
+    /// `mesh radio_clock result=<outcome>`, outcome a fixed word (`wait_restart`, `wait_reread`, `failed`).
     public static func radioClockLine(_ outcome: String) -> String {
-        "mesh radio_clock \(outcome)"
+        "mesh radio_clock result=\(outcome)"
+    }
+
+    /// Whether a reconnect attempt gets a log line: the first five, then every 10th, so a long outage does not flood the
+    /// log. An attempt of 0 or less counts as 1.
+    public static func logsReconnect(attempt: Int) -> Bool {
+        let n = max(1, attempt)
+        return n <= 5 || n % 10 == 0
+    }
+
+    /// The link states a log decision depends on.
+    public enum LinkStateKind: Sendable { case stopped, connecting, handshaking, ready, reconnecting }
+
+    /// Whether a link-state change gets a `mesh link` line. Ready and stopped always; the first reconnecting after a link
+    /// down (`linkDown` false) and a first connect always; later reconnecting by `logsReconnect(attempt:)`; the connecting and
+    /// handshaking lines of a retry only when the attempt in progress (`lastAttempt`) was logged.
+    public static func logsLinkState(_ kind: LinkStateKind, linkDown: Bool, attempt: Int, lastAttempt: Int) -> Bool {
+        switch kind {
+        case .ready, .stopped: return true
+        case .reconnecting: return !linkDown || logsReconnect(attempt: attempt)
+        case .connecting, .handshaking: return !linkDown || logsReconnect(attempt: lastAttempt)
+        }
     }
 
     /// Whole seconds, truncated toward zero, sign kept.
