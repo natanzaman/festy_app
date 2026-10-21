@@ -31,7 +31,9 @@ final class CrewModel {
         var friendIsOpen: Bool = false               // their Festy is open on screen, so precise finding can reach them
         var theirFixAgeMs: Int64? = nil              // how old their position is (now − fixTs)
         var theirSource: FixSource = .cloud          // the guidance card says "via mesh" when it is not their own phone
-        var arrived: Bool { (distance ?? .infinity) <= Navigation.arrivedMeters }
+        var theirFreshnessAgeMs: Int64? = nil        // age for arrival: a still cloud phone's heartbeat counts (see Navigation.freshnessAgeMs)
+        var arrived: Bool { Navigation.arrived(distance: distance, theirFixAgeMs: theirFreshnessAgeMs) }
+        var nearOldFix: Bool { Navigation.nearOldFix(distance: distance, theirFixAgeMs: theirFreshnessAgeMs) }
         /// Whether the arrow is worth trusting at this range.
         var directionReliable: Bool {
             guard let distance else { return false }
@@ -488,24 +490,28 @@ final class CrewModel {
             name = place.title
             coordinate = place.coordinate
         }
-        var friendUid: String?, friendOpen = false, theirAccuracy: Double?, theirAge: Int64?, theirSource = FixSource.cloud
+        var friendUid: String?, friendOpen = false, theirAccuracy: Double?, theirAge: Int64?, theirFresh: Int64?, theirSource = FixSource.cloud
         if case .friend(let uid) = target {
             friendUid = uid
             let entry = locations[uid]
             friendOpen = (entry?.online ?? false) && (entry?.foreground ?? false)
             theirAccuracy = entry?.acc
-            theirAge = entry?.fixTs.map { Self.nowMs() - $0 }
+            let now = Self.nowMs()
+            theirAge = entry?.fixTs.map { now - $0 }
+            theirFresh = entry.flatMap { Navigation.freshnessAgeMs(for: $0, nowMs: now) }
             theirSource = entry?.source ?? .cloud
         }
         guard let me = myLocation?.coordinate, let coordinate else {
             return NavState(name: name, coordinate: coordinate, distance: nil, bearing: nil,
-                            friendUid: friendUid, friendIsOpen: friendOpen, theirFixAgeMs: theirAge, theirSource: theirSource)
+                            friendUid: friendUid, friendIsOpen: friendOpen, theirFixAgeMs: theirAge, theirSource: theirSource,
+                            theirFreshnessAgeMs: theirFresh)
         }
         let mine = myLocation.map { $0.horizontalAccuracy >= 0 ? $0.horizontalAccuracy : nil } ?? nil
         return NavState(name: name, coordinate: coordinate, distance: Navigation.distance(from: me, to: coordinate),
                         bearing: Navigation.bearing(from: me, to: coordinate),
                         accuracy: Navigation.combinedAccuracy(mine: mine, theirs: theirAccuracy),
-                        friendUid: friendUid, friendIsOpen: friendOpen, theirFixAgeMs: theirAge, theirSource: theirSource)
+                        friendUid: friendUid, friendIsOpen: friendOpen, theirFixAgeMs: theirAge, theirSource: theirSource,
+                        theirFreshnessAgeMs: theirFresh)
     }
 
     // MARK: Schedule

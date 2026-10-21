@@ -6,6 +6,27 @@ public enum Navigation {
     /// Closer than this counts as having arrived.
     public static let arrivedMeters: Double = 15
 
+    /// Close to their shown position AND that position is not old. Past `LastSeen.afterMs` the fix reads
+    /// "last seen", so being on it cannot mean they are here. A nil age (a pin) lets distance decide.
+    public static func arrived(distance: Double?, theirFixAgeMs: Int64?) -> Bool {
+        guard let distance, distance <= arrivedMeters else { return false }
+        return theirFixAgeMs.map { $0 <= LastSeen.afterMs } ?? true
+    }
+
+    /// Standing on where they were, long ago: shown as "They were here", never "You're here".
+    public static func nearOldFix(distance: Double?, theirFixAgeMs: Int64?) -> Bool {
+        guard let distance, distance <= arrivedMeters, let age = theirFixAgeMs else { return false }
+        return age > LastSeen.afterMs
+    }
+
+    /// How old their shown position feels. Same freshness rule as `MarkerState.of`: a cloud phone standing still
+    /// sends no fixes but heartbeats `lastSeen`; mesh and relayed entries have only the fix time.
+    public static func freshnessAgeMs(for loc: LiveLocation, nowMs: Int64) -> Int64? {
+        guard let fixTs = loc.fixTs else { return nil }
+        if loc.source == .cloud { return nowMs - max(fixTs, loc.lastSeen ?? 0) }
+        return nowMs - fixTs
+    }
+
     public static func distance(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) -> Double {
         CLLocation(latitude: from.latitude, longitude: from.longitude)
             .distance(from: CLLocation(latitude: to.latitude, longitude: to.longitude))
