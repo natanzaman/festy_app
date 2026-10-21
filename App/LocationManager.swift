@@ -112,4 +112,15 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
             manager.startUpdatingLocation()
         }
     }
+
+    /// Core Location reports a refusal here too (not only through the authorization callback): treat `.denied` as a
+    /// denial so the location-off state shows. `locationUnknown` is transient and ignored.
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        guard (error as? CLError)?.code == .denied else { return }
+        // Only a real denial: a `.denied` error can arrive while access is still granted.
+        let s = manager.authorizationStatus
+        guard LocationAuth.deniedOnError(isDeniedError: true, isDeniedStatus: s == .denied || s == .restricted) else { return }
+        onAuthorizationChange?(s)
+        manager.stopUpdatingLocation()
+    }
 }
