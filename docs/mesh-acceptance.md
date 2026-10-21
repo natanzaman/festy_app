@@ -67,7 +67,7 @@ Run on festy main `d2b972f` (MeshKit 0.5.0) and later. Nodes: A, B (SenseCAP T10
 
 ## Follow-ups from the phone tests (to look into)
 
-- **"You're here" on an old fix** (2026-10-20, Natan: log as a follow-up): the guidance card showed the green "You're here" for Otters from a mesh fix 21 min old ("via mesh · 21 min ago"). At a festival you would be standing where the friend was, not where they are. Look at gating arrival on fix age (e.g. not past `LastSeen.afterMs`, or reword to "You're where they were seen <time>"). Code: `NavState.arrived` (App/CrewModel.swift), card in App/NavViews.swift.
+- **FIXED 2026-10-21 (T3R-2, lora review):** a mesh/relayed fix over 15 min old (cloud: no fix and no heartbeat for 15 min, the marker rule) now shows a grey pin and "They were here <age>" instead of the green check (`Navigation.arrived`/`nearOldFix`/`freshnessAgeMs`). Not yet seen on a phone. Original note: **"You're here" on an old fix** (2026-10-20, Natan: log as a follow-up): the guidance card showed the green "You're here" for Otters from a mesh fix 21 min old ("via mesh · 21 min ago"). At a festival you would be standing where the friend was, not where they are. Look at gating arrival on fix age (e.g. not past `LastSeen.afterMs`, or reword to "You're where they were seen <time>"). Code: `NavState.arrived` (App/CrewModel.swift), card in App/NavViews.swift.
 - **Member sheet hides the source**: under 15 min a mesh fix reads "Live, last fix N min ago" with no "via mesh" (only the guidance card says it). Wording note from A3.
 
 ## Simulator checks that are verified

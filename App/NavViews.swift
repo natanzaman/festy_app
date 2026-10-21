@@ -58,7 +58,9 @@ struct NavigationCard: View {
     // MARK: Arrow and text
 
     @ViewBuilder private var indicator: some View {
-        if nav.arrived {
+        if nav.nearOldFix {
+            Image(systemName: "mappin.circle.fill").font(.system(size: 40)).foregroundStyle(.secondary)
+        } else if nav.arrived {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 40)).foregroundStyle(.green)
         } else if let bearing = nav.bearing {
             Image(systemName: "location.north.fill")
@@ -73,6 +75,7 @@ struct NavigationCard: View {
     }
 
     private var detail: String {
+        if nav.nearOldFix, let age = nav.theirFreshnessAgeMs { return "They were here " + MeshAge.text(ms: age) }
         if nav.arrived { return "You're here" }
         guard let distance = nav.distance, let bearing = nav.bearing else {
             return nav.coordinate == nil ? "Waiting for their location…" : "Finding your location…"
@@ -89,7 +92,7 @@ struct NavigationCard: View {
     }
 
     private var hint: String? {
-        guard !nav.arrived, nav.bearing != nil else { return nil }
+        guard !nav.arrived, !nav.nearOldFix, nav.bearing != nil else { return nil }
         if !nav.directionReliable { return "Too close for GPS to tell direction. Walk toward them or use precise finding." }
         if model.myHeading == nil { return "No compass: the arrow points relative to north" }
         return nil

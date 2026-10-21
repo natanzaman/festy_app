@@ -217,6 +217,43 @@ final class PlanTests: XCTestCase {
 final class NavigationTests: XCTestCase {
     private func c(_ lat: Double, _ lng: Double) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lng) }
 
+    func testArrivedIgnoresOldFixes() {
+        let old: Int64 = 21 * 60_000, fresh: Int64 = 2 * 60_000
+        XCTAssertFalse(Navigation.arrived(distance: 5, theirFixAgeMs: old))
+        XCTAssertTrue(Navigation.nearOldFix(distance: 5, theirFixAgeMs: old))
+        XCTAssertTrue(Navigation.arrived(distance: 5, theirFixAgeMs: fresh))
+        XCTAssertFalse(Navigation.nearOldFix(distance: 5, theirFixAgeMs: fresh))
+        XCTAssertTrue(Navigation.arrived(distance: 5, theirFixAgeMs: nil))      // a pin: distance alone decides
+        XCTAssertFalse(Navigation.nearOldFix(distance: 5, theirFixAgeMs: nil))
+        XCTAssertFalse(Navigation.arrived(distance: 50, theirFixAgeMs: fresh))
+        XCTAssertFalse(Navigation.nearOldFix(distance: 50, theirFixAgeMs: fresh))
+        XCTAssertFalse(Navigation.arrived(distance: nil, theirFixAgeMs: fresh))
+        XCTAssertFalse(Navigation.nearOldFix(distance: nil, theirFixAgeMs: old))
+        XCTAssertTrue(Navigation.arrived(distance: 5, theirFixAgeMs: LastSeen.afterMs))   // boundary is inclusive
+        XCTAssertFalse(Navigation.nearOldFix(distance: 5, theirFixAgeMs: LastSeen.afterMs))
+    }
+
+    func testFreshnessAgeFollowsMarkerRule() {
+        let now: Int64 = 10_000_000, min: Int64 = 60_000
+        // Cloud friend standing still: old fix, recent heartbeat -> fresh.
+        let still = LiveLocation(lat: 1, lng: 1, fixTs: now - 21 * min, online: true, lastSeen: now - 30_000, source: .cloud)
+        let age = Navigation.freshnessAgeMs(for: still, nowMs: now)
+        XCTAssertEqual(age, 30_000)
+        XCTAssertTrue(Navigation.arrived(distance: 5, theirFixAgeMs: age))
+        XCTAssertFalse(Navigation.nearOldFix(distance: 5, theirFixAgeMs: age))
+        // Mesh: lastSeen does not count.
+        let mesh = LiveLocation(lat: 1, lng: 1, fixTs: now - 21 * min, online: true, lastSeen: now - 30_000, source: .mesh)
+        let meshAge = Navigation.freshnessAgeMs(for: mesh, nowMs: now)
+        XCTAssertEqual(meshAge, 21 * min)
+        XCTAssertFalse(Navigation.arrived(distance: 5, theirFixAgeMs: meshAge))
+        XCTAssertTrue(Navigation.nearOldFix(distance: 5, theirFixAgeMs: meshAge))
+        // Cloud with both old.
+        let cold = LiveLocation(lat: 1, lng: 1, fixTs: now - 21 * min, online: true, lastSeen: now - 21 * min, source: .cloud)
+        XCTAssertTrue(Navigation.nearOldFix(distance: 5, theirFixAgeMs: Navigation.freshnessAgeMs(for: cold, nowMs: now)))
+        // No fix time.
+        XCTAssertNil(Navigation.freshnessAgeMs(for: LiveLocation(lastSeen: now), nowMs: now))
+    }
+
     func testBearingAlongCompassDirections() {
         let origin = c(37.77, -122.48)
         XCTAssertEqual(Navigation.bearing(from: origin, to: c(37.78, -122.48)), 0, accuracy: 0.01)       // north
