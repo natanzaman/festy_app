@@ -92,3 +92,21 @@ All on the iPhone 16 simulator with `-mock -mockCrew -mockMesh` plus the flags s
 | 9 | `-niTokenSpike` | map unchanged as a member; diagnostics log has the byte count | `festy-phase9-regression-map.png` |
 
 Not verifiable headlessly (no tap tool): Save in Mesh settings and its echo, the reveal gesture and auto-hide, the replace confirm, "Use the crew's key" / "Keep mine".
+
+## Check table (recorded 2026-12-03)
+Every row above, with a state, so the Task 3 handoff can count as complete. PASS rows are as written above. Since 2026-10-18 only one phone (Jewsy, iPhone 16 Pro) is available: Otters (iPhone 13) is gone.
+
+| Row(s) | State | Reason, and what unblocks it |
+|---|---|---|
+| A1, A3, A4, F3, F6, F8 | PASS | dates and evidence in each row above (F6: the phone hand-over part NOT RUN) |
+| A2 on the 0.5.0 build | BLOCKED | needs a second phone; A2 passed only on the old build `214e9e9` |
+| B1, B2, C1, C2, C3, C4, D1, D2, D3, D4, D5, F9 | BLOCKED | need a second (C2, B1: third) phone with festy from the same build. Unblocks: Natan with two or three iPhones |
+| A5 | NOT RUN | one phone is enough: flight mode, force-quit, wait for a background relaunch. Unblocks: Natan with Jewsy and node A |
+| B3 | NOT RUN | one phone is enough: `-meshNodePrimary` DEBUG build in a pocket for 1 h. Unblocks: Natan |
+| F4 | NOT RUN | one phone is enough: locked phone, node power-cycled or walked out of range. Unblocks: Natan |
+| F5 (hardware check B, RV2-1: iOS keeps low-accuracy GPS in the background) | NOT RUN | one phone is enough; steps in the F5 row. Unblocks: Natan |
+| F7 | NOT RUN | needs a node set to a fixed position once (node R). Unblocks: Natan with a third node, or node B reconfigured |
+| E1 | NOT RUN | Jewsy has UWB, so one phone is enough (DEBUG `-niTokenSpike`). Unblocks: Natan |
+| F1 | NOT RUN (the no-GPS-time case) | the node still got a lock indoors, so `set_time_only` was never needed; success not observable (MK-1). Unblocks: a node with no GPS time, e.g. fresh boot where it cannot see the sky |
+| F2 | FAIL (stamp part); NOT RUN (lock-loss ageing) | own packets carry the send time, not GPS time (MK-2, `docs` task3 findings); the rule that ages markers must stay. Lock-loss ageing not tried |
+| T3R-1 bench (node A flags 811 to 939, replaces the foil test) | BLOCKED | flags set on node A 2026-10-21; bench steps 1 to 6 wait on Natan |
