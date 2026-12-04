@@ -12,9 +12,12 @@ extension MeshRuntime {
         let nodes = await ctx.session.nodes()
         guard context === ctx else { return }
         let now = clock.nowMs()
+        // The NodeDB holds every node ever heard: only my node and the ones festy already shows get a line.
+        let shown = Set(nodeFixes.keys)
         var changed = false
         for node in nodes {
             guard let p = node.position else { continue }
+            if isOwn(p.nodeNum) || shown.contains(p.nodeNum) { logPosition(p, now: now) }
             if record(p, now: now) { changed = true }
         }
         if changed { onNodeFixesChanged?() }
@@ -23,8 +26,19 @@ extension MeshRuntime {
     /// A position the session decoded, live or from the NodeDB (MeshKit tags which, `PositionOrigin`).
     func handle(position: NodePosition, _ ctx: MeshContext) {
         guard context === ctx else { return }
-        if record(position, now: clock.nowMs()) { onNodeFixesChanged?() }
+        let now = clock.nowMs()
+        // My node's NodeDB copy (and any before the first handshake) is written by `seedPositions` right after, with own=1.
+        let seededNext = position.origin == .nodeInfo && (isOwn(position.nodeNum) || ctx.firstHandshakePending)
+        if !seededNext { logPosition(position, now: now) }
+        if record(position, now: now) { onNodeFixesChanged?() }
     }
+
+    /// Every position as it arrives, before `record` may skip it: F1-F5 read the raw ages and the clock skew from these.
+    private func logPosition(_ p: NodePosition, now: Int64) {
+        DiagnosticsLog.write(MeshDiagnostics.positionLine(nodeNum: p.nodeNum, own: isOwn(p.nodeNum), origin: p.origin.rawValue, fixTimeMs: p.fixTimeMs, gpsTimestampMs: p.gpsTimestampMs, receivedAtMs: p.receivedAtMs, nowMs: now, precisionBits: p.precisionBits, sats: p.satsInView))
+    }
+
+    private func isOwn(_ nodeNum: UInt32) -> Bool { nodeNum == pairedNodeNum || nodeNum == context?.myNum }
 
     /// Keeps the newest fix per node (by resolved time); returns whether anything changed. The time is MeshKit's rule 10
     /// check, taken now (at arrival): a position it cannot date (a NodeDB copy without a stamp, a clock far ahead) is not

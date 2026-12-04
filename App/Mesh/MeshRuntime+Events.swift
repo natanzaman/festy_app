@@ -11,6 +11,18 @@ extension MeshRuntime {
         guard context === ctx else { return }
         switch event {
         case .state(let state):
+            // A long outage retries for hours: log ready, stopped and the first attempts, then every 10th, and the
+            // connecting/handshaking lines of a retry only when that attempt was logged.
+            let down = ctx.linkDownSinceMs != nil
+            let logLine: Bool
+            switch state {
+            case .waitingToReconnect(let attempt): logLine = MeshDiagnostics.logsLinkState(.reconnecting, linkDown: down, attempt: attempt, lastAttempt: ctx.lastReconnectAttempt)
+            case .connecting: logLine = MeshDiagnostics.logsLinkState(.connecting, linkDown: down, attempt: 0, lastAttempt: ctx.lastReconnectAttempt)
+            case .handshaking: logLine = MeshDiagnostics.logsLinkState(.handshaking, linkDown: down, attempt: 0, lastAttempt: ctx.lastReconnectAttempt)
+            case .ready: logLine = MeshDiagnostics.logsLinkState(.ready, linkDown: down, attempt: 0, lastAttempt: ctx.lastReconnectAttempt)
+            case .stopped: logLine = MeshDiagnostics.logsLinkState(.stopped, linkDown: down, attempt: 0, lastAttempt: ctx.lastReconnectAttempt)
+            }
+            if logLine { DiagnosticsLog.write(Self.linkLine(state, downForMs: ctx.linkDownSinceMs.map { clock.nowMs() - $0 })) }
             ctx.sessionState = state
             if case .waitingToReconnect = state, ctx.firstHandshakePending {
                 // A first connect that fails ends the pairing attempt with the reason (wrong PIN, a node used over
@@ -31,6 +43,8 @@ extension MeshRuntime {
             publishLink(ctx)
             await refreshStatus()
         case .handshakeComplete(let summary):
+            // MeshKit emits this before `.ready`, so the down time is still set here.
+            DiagnosticsLog.write(MeshDiagnostics.handshakeLine(nodeNum: summary.nodeNum, downForMs: ctx.linkDownSinceMs.map { clock.nowMs() - $0 }, first: ctx.firstHandshakePending))
             ctx.myNum = summary.nodeNum
             if ctx.firstHandshakePending {
                 ctx.firstHandshakePending = false
@@ -47,8 +61,32 @@ extension MeshRuntime {
             await refreshStatus()
         case .log(let message):
             ctx.lastLog = message                    // kept only to classify a failed pairing; never shown or logged
-        case .nodeUpdated, .nodesReloaded, .position, .note, .packet, .queueStatus, .debugText:
+            if let outcome = Self.radioClockOutcome(message) { DiagnosticsLog.write(MeshDiagnostics.radioClockLine(outcome)) }
+        case .note(let note):
+            if !Self.noisyNotes.contains(note.code) { DiagnosticsLog.write(MeshDiagnostics.noteLine(code: note.code.rawValue, nodeNum: note.node, error: note.error?.rawValue)) }
+        case .nodeUpdated, .nodesReloaded, .position, .packet, .queueStatus, .debugText:
             break
+        }
+    }
+
+    /// Notes that come with every packet or poll; logging them would bury the link story.
+    private static let noisyNotes: Set<SessionNote.Code> = [.nodeLogRecord, .emptyFromRadio, .ignoredPacket, .queueProbe]
+
+    /// The radio clock outcome, from MeshKit's fixed log prefixes only: the rest of the message is free text.
+    private static func radioClockOutcome(_ message: String) -> String? {
+        if message.hasPrefix("radio clock waits for the restart hold") { return "wait_restart" }
+        if message.hasPrefix("radio clock waits for the config re-read") { return "wait_reread" }
+        if message.hasPrefix("radio clock not set") { return "failed" }
+        return nil
+    }
+
+    private static func linkLine(_ state: SessionState, downForMs: Int64?) -> String {
+        switch state {
+        case .stopped: return MeshDiagnostics.linkLine(state: "stopped", attempt: nil, downForMs: downForMs)
+        case .connecting: return MeshDiagnostics.linkLine(state: "connecting", attempt: nil, downForMs: downForMs)
+        case .handshaking: return MeshDiagnostics.linkLine(state: "handshaking", attempt: nil, downForMs: downForMs)
+        case .ready: return MeshDiagnostics.linkLine(state: "ready", attempt: nil, downForMs: downForMs)
+        case .waitingToReconnect(let attempt): return MeshDiagnostics.linkLine(state: "reconnecting", attempt: attempt, downForMs: downForMs)
         }
     }
 
@@ -65,6 +103,7 @@ extension MeshRuntime {
     }
 
     func failPairing(_ ctx: MeshContext) async {
+        DiagnosticsLog.write("mesh pairing failed")          // no reason: the explanation may carry error text
         let explanation = await failureExplanation(ctx)
         // The context may have been let go of (unpair, a new pair, `stop()`) while the session was asked.
         guard context === ctx else { return }
