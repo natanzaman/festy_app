@@ -96,3 +96,10 @@ Natan's key list works if every festy node also holds one shared **carrier chann
 - **Unverified firmware behaviour.** Secondary-channel receive and forward to the phone, and positions staying on channel 0, are firmware behaviour. Both get checked in hardware check F.
 - **Airtime.** Doubling events and announces on a busy festival mesh. Mitigation: D2 cap, and announces only to crews that need them.
 - **Mixed versions.** A 0.2.0 phone connecting to a multi-crew node sees extra channels and, on a crew node, removes them (the current connect removal). Every crew member needs the 0.3.0 build before multi-crew nodes go out.
+
+## Check closure (2026-12-03)
+
+| Check (file:line) | State | Evidence or reason |
+|---|---|---|
+| docs/multi-crew-plan.md:48 1-byte tag computation and node passes only held-channel packets; two nodes, same crew, different slots (this line is in a draft section 2d that is uncommitted in the main checkout at closure time) | WAIVED (Natan 2026-12-03, not validated in real life) | tag and two-node slot test not run |
+| docs/multi-crew-plan.md:108 (committed line 96, Risks) secondary-channel receive/forward, positions on channel 0, multi-crew hardware check F | WAIVED (Natan 2026-12-03, not validated in real life) | multi-crew check F not run; not the mesh-acceptance F rows |

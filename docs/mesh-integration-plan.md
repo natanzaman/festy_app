@@ -226,3 +226,14 @@ Headless recipe (festy docs/simulator.md): `xcrun simctl boot "iPhone 16"`, inst
 
 ## Code map (moved from CLAUDE.md, 2026-10-15)
 `MeshRuntime` (+ `Events`/`Positions`/`Actions`) is a slim port of the MeshKit demo's runtime: session, node setup, delivery engine, node positions. `MeshKeyService` keeps the crew key in step with `groups/$gid/meshKey`; `NodeDiscovery` is BLE or the mock; `Platform/` holds the Keychain store and `Application Support/Mesh/`; `Views/` the Mesh sheet (`MeshPairingView`), with `MeshSettingsView` (owner edits `meshConfig`, others read-only), `MeshKeyQRView` (show / scan the crew key QR, the offline join) and `MeshKeyConflictView`; `Debug/MockMeshWorld.swift` the simulated node, `Debug/NITokenSpike.swift` the NI token-size spike. Hardware acceptance checks live in `docs/mesh-acceptance.md`. `CrewModel+Mesh.swift` builds the runtime when the resolved `MeshConfig` is enabled and merges cloud, relayed and mesh fixes into `locations`.
+
+## Check closure (2026-12-03)
+
+| Check (file:line) | State | Evidence or reason |
+|---|---|---|
+| docs/mesh-integration-plan.md:103 real BLE, hardware check A | PASS | docs/mesh-acceptance.md:11 (A1), :13 (A3), :14 (A4); A2 passed on the old build only (:12, WAIVED on 0.5.0 at :102) |
+| docs/mesh-integration-plan.md:134 every hardware item UNVERIFIED until run | NOT A CHECK: rule; each item closed per row in docs/mesh-acceptance.md:101-112 | |
+| docs/mesh-integration-plan.md:139 existing invite/PIN still reads from Keychain on real phone | PASS | docs/mesh-acceptance.md:65 (F8, store swap, still paired, 2026-10-18) |
+| docs/mesh-integration-plan.md:139 receipt want_ack under festival load | WAIVED (Natan 2026-12-03, not validated in real life) | same item as F9, docs/mesh-acceptance.md:66,103; 10-message load not run |
+| docs/mesh-integration-plan.md:200 background Bluetooth wake/state restoration | WAIVED (Natan 2026-12-03, not validated in real life) | same item as A5, docs/mesh-acceptance.md:15,104; force-quit relaunch not run |
+| docs/mesh-integration-plan.md:209 table, Hardware column (Checks A and B and later rows) | PASS for Check A (mesh-acceptance.md:11,13,14); rest WAIVED (Natan 2026-12-03, not validated in real life) | other hardware cells closed per docs/mesh-acceptance.md:101-112 (B/C/D rows waived); relay, QR join, event air tests not run |
